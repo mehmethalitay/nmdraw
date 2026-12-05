@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.4",
-    "publishedAt":  "2026-12-05T22:41:06+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.4/NMDRAW-Release.zip",
-    "sha256":  "7bcacc7b87b2bf0f16cf38043d0053dcf86274f788d1b379d208868ba3799a3f",
-    "notes":  "NMDRAW 2D - 12 AutoCAD OSNAP modu (Endpoint, Midpoint, Center, Geometric Center, Quadrant, Intersection, Extension, Perpendicular, Tangent, Node, Insertion, Nearest), alt cubuk OSNAP acilir secim menusu, tek seferlik OSNAP kisayollari ve profil kaydi eklendi."
+    "version":  "1.8.5",
+    "publishedAt":  "2026-12-05T23:09:03+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.5/NMDRAW-Release.zip",
+    "sha256":  "715bba52d6230348eb5f9eb2a68b9cbc473df38078941357f1a85a32e4ff9844",
+    "notes":  "NMDRAW 2D - Mikro-zoom yay ve polyline kose kenetlenmesi duzeltildi, 0.00005 mm hassasiyetli topolojik Kontur Kontrol motoru (0.001 mm araliklar, T-kavsagi ve kesisim tespiti, canli guncelleme) ve Pedit Join 0.0001 mm tolerans korumasi eklendi."
 }

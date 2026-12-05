@@ -16,7 +16,7 @@ namespace NMDRAW.Geometry
 
     public class PeditJoinService
     {
-        public const double DefaultJoinTolerance = 0.01;
+        public const double DefaultJoinTolerance = 0.0001;
 
         private sealed class DirectedChain
         {
@@ -52,7 +52,7 @@ namespace NMDRAW.Geometry
             if (candidates == null) return result;
 
             double tol = Math.Max(1e-6, tolerance);
-            double closeTol = Math.Max(tol, DefaultJoinTolerance);
+            double closeTol = tol;
 
             var pool = new List<DirectedChain>();
             foreach (var ent in candidates)

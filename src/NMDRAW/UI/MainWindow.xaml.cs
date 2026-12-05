@@ -171,13 +171,29 @@ namespace NMDRAW.UI
             session.Document.DocumentChanged += (s, e) =>
             {
                 session.OpenContourMarkers.Clear();
+                session.BranchContourMarkers.Clear();
                 if (session != _activeTab)
                 {
                     RebuildWorkspaceTabStrip();
                     return;
                 }
 
+                bool hadActiveContourOverlay = _renderer.OpenContourMarkers.Count > 0 || _renderer.BranchContourMarkers.Count > 0;
                 _renderer.OpenContourMarkers.Clear();
+                _renderer.BranchContourMarkers.Clear();
+
+                if (hadActiveContourOverlay && session.Document.Entities.Count > 0 && session.Document.Entities.Count <= 20000)
+                {
+                    var liveReport = ContourValidator.Analyze(session.Document, ContourValidator.DefaultTolerance, checkUncutCrossings: true);
+                    _renderer.OpenContourMarkers.AddRange(liveReport.OpenEndpoints);
+                    _renderer.BranchContourMarkers.AddRange(liveReport.BranchJunctions);
+                    if (liveReport.IsClean)
+                    {
+                        CommandLine.AppendLog("✓ Kontur Kontrolü: Açık kalan tüm uçlar ve kesişimler temizlendi (0 hata).");
+                    }
+                }
+                _renderer.InvalidateSceneCache();
+
                 HideGripMiniMenu();
                 if (_activeTool == _selectionTool)
                     _selectionTool.RefreshGrips();
@@ -1680,7 +1696,12 @@ namespace NMDRAW.UI
             _renderer.DynamicInput.ResetAll();
             _snapEngine.OneShotOverrideMode = null;
             _snapEngine.ClearAcquiredExtensions();
-            _renderer.OpenContourMarkers.Clear();
+            if (_renderer.OpenContourMarkers.Count > 0 || _renderer.BranchContourMarkers.Count > 0)
+            {
+                _renderer.OpenContourMarkers.Clear();
+                _renderer.BranchContourMarkers.Clear();
+                _renderer.InvalidateSceneCache();
+            }
             _currentQuickMeasure = null;
 
             if (_activeTool != null && _activeTool != _selectionTool)
@@ -2537,13 +2558,40 @@ namespace NMDRAW.UI
         private void RunContourCheck()
         {
             _renderer.OpenContourMarkers.Clear();
-            var openEndpoints = ContourValidator.FindOpenEndpoints(_document, ContourValidator.DefaultTolerance);
-            _renderer.OpenContourMarkers.AddRange(openEndpoints);
+            _renderer.BranchContourMarkers.Clear();
 
-            if (openEndpoints.Count == 0)
-                CommandLine.AppendLog("Kontur Kontrolü: Açık uç bulunmadı (0 açık uç). Tüm konturlar kapalı.");
+            var report = ContourValidator.Analyze(_document, ContourValidator.DefaultTolerance, checkUncutCrossings: true);
+            _renderer.OpenContourMarkers.AddRange(report.OpenEndpoints);
+            _renderer.BranchContourMarkers.AddRange(report.BranchJunctions);
+            _renderer.InvalidateSceneCache();
+
+            string dupSuffix = report.DuplicateSegmentCount > 0
+                ? string.Format(CultureInfo.InvariantCulture, " [Not: {0} adet üst üste çakışık çizgi var — OVERKILL ile temizlenebilir]", report.DuplicateSegmentCount)
+                : string.Empty;
+
+            if (report.IsClean)
+            {
+                CommandLine.AppendLog("Kontur Kontrolü: Açık uç bulunmadı (0 açık uç, hassasiyet: 0.00005 mm). Tüm konturlar kapalı." + dupSuffix);
+            }
             else
-                CommandLine.AppendLog(string.Format("Kontur Kontrolü: UYARI — {0} adet açık kontur ucu kırmızı dairelerle işaretlendi (Esc ile gizlenir).", openEndpoints.Count));
+            {
+                var parts = new List<string>();
+                if (report.OpenEndpoints.Count > 0)
+                    parts.Add(report.OpenEndpoints.Count + " açık uç (kırmızı halka)");
+                if (report.BranchJunctions.Count > 0)
+                    parts.Add(report.BranchJunctions.Count + " budanmamış kesişim/kavşak (turuncu elmas)");
+
+                string gapHint = (report.SmallestOpenGapMm.HasValue && report.SmallestOpenGapMm.Value <= 25.0)
+                    ? string.Format(CultureInfo.InvariantCulture, " — En küçük açık aralık: {0:0.####} mm", report.SmallestOpenGapMm.Value)
+                    : string.Empty;
+
+                CommandLine.AppendLog(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Kontur Kontrolü: UYARI — {0} işaretlendi{1} (Kapatıldıkça canlı güncellenir, Esc ile gizlenir).{2}",
+                    string.Join(" ve ", parts),
+                    gapHint,
+                    dupSuffix));
+            }
 
             SkiaCanvas.InvalidateVisual();
         }
@@ -2667,6 +2715,8 @@ namespace NMDRAW.UI
             {
                 _activeTab.OpenContourMarkers.Clear();
                 _activeTab.OpenContourMarkers.AddRange(_renderer.OpenContourMarkers);
+                _activeTab.BranchContourMarkers.Clear();
+                _activeTab.BranchContourMarkers.AddRange(_renderer.BranchContourMarkers);
             }
 
             if (_activeTool != null && _activeTool != _selectionTool)
@@ -2680,6 +2730,9 @@ namespace NMDRAW.UI
 
             _renderer.OpenContourMarkers.Clear();
             _renderer.OpenContourMarkers.AddRange(_activeTab.OpenContourMarkers);
+            _renderer.BranchContourMarkers.Clear();
+            _renderer.BranchContourMarkers.AddRange(_activeTab.BranchContourMarkers);
+            _renderer.InvalidateSceneCache();
 
             PopulateRibbonAndPropertySelectors();
             _suppressPropertyEvents = true;
@@ -2973,18 +3026,22 @@ namespace NMDRAW.UI
 
             try
             {
-                var openPts = ContourValidator.FindOpenEndpoints(_document, ContourValidator.DefaultTolerance);
+                var contourReport = ContourValidator.Analyze(_document, ContourValidator.DefaultTolerance);
                 _renderer.OpenContourMarkers.Clear();
-                if (openPts.Count > 0)
-                    _renderer.OpenContourMarkers.AddRange(openPts);
+                _renderer.BranchContourMarkers.Clear();
+                if (contourReport.OpenEndpoints.Count > 0)
+                    _renderer.OpenContourMarkers.AddRange(contourReport.OpenEndpoints);
+                if (contourReport.BranchJunctions.Count > 0)
+                    _renderer.BranchContourMarkers.AddRange(contourReport.BranchJunctions);
+                _renderer.InvalidateSceneCache();
 
                 _dxfService.SaveR2007(targetPath, _document);
                 RebuildWorkspaceTabStrip();
                 UpdateWindowTitle();
                 SkiaCanvas.InvalidateVisual();
 
-                string openInfo = openPts.Count > 0
-                    ? string.Format(" (UYARI: {0} açık kontur ucu kırmızı daireyle işaretlendi!)", openPts.Count)
+                string openInfo = !contourReport.IsClean
+                    ? string.Format(" (UYARI: {0} açık kontur/kavşak ucu işaretlendi!)", contourReport.TotalIssueCount)
                     : " (Tüm konturlar kapalı)";
                 CommandLine.AppendLog("DXF kaydedildi: " + Path.GetFileName(targetPath) + openInfo);
                 return true;

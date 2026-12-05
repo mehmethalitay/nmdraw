@@ -56,7 +56,7 @@ namespace NMDRAW.Tools.Modify
         {
             _ctx.SetPrompt(string.Format(
                 CultureInfo.InvariantCulture,
-                "PE ({0} nesne) — Birleştirme toleransı girin (mm) <{1:F3}>:",
+                "PE ({0} nesne) — Birleştirme toleransı girin (mm) <{1:0.####}>:",
                 _targets.Count,
                 _lastTolerance));
         }
@@ -145,7 +145,7 @@ namespace NMDRAW.Tools.Modify
                 _ctx.Document.ApplyBatchEditWithUndo(res.RemovedEntities, res.CreatedPolylines, "Kontur Birleştir (Pedit Join)");
                 _ctx.LogMessage(string.Format(
                     CultureInfo.InvariantCulture,
-                    "Pedit Join tamamlandı: {0} parça -> {1} Polyline ({2} kapalı kontur, tolerans={3:F3} mm).",
+                    "Pedit Join tamamlandı: {0} parça -> {1} Polyline ({2} kapalı kontur, tolerans={3:0.####} mm).",
                     res.JoinedEntityCount,
                     res.CreatedPolylines.Count,
                     res.ClosedContourCount,
@@ -155,7 +155,7 @@ namespace NMDRAW.Tools.Modify
             {
                 _ctx.LogMessage(string.Format(
                     CultureInfo.InvariantCulture,
-                    "Belirtilen tolerans ({0:F3} mm) içinde uç uca birleşebilen açık çizgi/yay bulunamadı.",
+                    "Belirtilen tolerans ({0:0.####} mm) içinde uç uca birleşebilen açık çizgi/yay bulunamadı.",
                     tolerance));
             }
 

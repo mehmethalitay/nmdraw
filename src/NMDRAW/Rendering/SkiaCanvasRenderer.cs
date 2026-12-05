@@ -149,10 +149,33 @@ namespace NMDRAW.Rendering
             IsAntialias = true
         };
 
+        private readonly SKPaint _openEndpointOuterHaloPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.2f,
+            Color = new SKColor(0xFF, 0x3B, 0x30, 0x88),
+            IsAntialias = true
+        };
+
         private readonly SKPaint _openEndpointFillPaint = new SKPaint
         {
             Style = SKPaintStyle.Fill,
-            Color = new SKColor(0xFF, 0x3B, 0x30, 0x32),
+            Color = new SKColor(0xFF, 0x3B, 0x30, 0x30),
+            IsAntialias = true
+        };
+
+        private readonly SKPaint _branchJunctionPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 2.1f,
+            Color = new SKColor(0xFF, 0x95, 0x00),
+            IsAntialias = true
+        };
+
+        private readonly SKPaint _branchJunctionFillPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Fill,
+            Color = new SKColor(0xFF, 0x95, 0x00, 0x2E),
             IsAntialias = true
         };
 
@@ -173,9 +196,11 @@ namespace NMDRAW.Rendering
         private double _cachedZoom = double.NaN;
         private bool _cachedShowGrid;
         private int _cachedOpenMarkerCount = -1;
+        private int _cachedBranchMarkerCount = -1;
 
         public bool ShowGrid { get; set; } = true;
         public List<Point2D> OpenContourMarkers { get; } = new List<Point2D>();
+        public List<Point2D> BranchContourMarkers { get; } = new List<Point2D>();
         public DynamicInputState DynamicInput { get; } = new DynamicInputState();
         public TrackingEngine Tracking { get; } = new TrackingEngine();
         public QuickMeasureService QuickMeasure { get; } = new QuickMeasureService();
@@ -270,6 +295,7 @@ namespace NMDRAW.Rendering
             int docRev = document != null ? document.DocumentRevision : 0;
             int selRev = document != null ? document.SelectionRevision : 0;
             int markerCount = OpenContourMarkers.Count;
+            int branchCount = BranchContourMarkers.Count;
 
             bool isSameState =
                 !_sceneCacheForceDirty &&
@@ -283,7 +309,8 @@ namespace NMDRAW.Rendering
                 _cachedPanY == camera.PanY &&
                 _cachedZoom == camera.ZoomScale &&
                 _cachedShowGrid == ShowGrid &&
-                _cachedOpenMarkerCount == markerCount;
+                _cachedOpenMarkerCount == markerCount &&
+                _cachedBranchMarkerCount == branchCount;
 
             if (isSameState)
                 return;
@@ -310,6 +337,7 @@ namespace NMDRAW.Rendering
             _cachedZoom = camera.ZoomScale;
             _cachedShowGrid = ShowGrid;
             _cachedOpenMarkerCount = markerCount;
+            _cachedBranchMarkerCount = branchCount;
         }
 
         private void RenderStaticSceneDirect(
@@ -335,7 +363,7 @@ namespace NMDRAW.Rendering
                 DrawEntities(canvas, camera, document);
             }
 
-            if (OpenContourMarkers.Count > 0)
+            if (OpenContourMarkers.Count > 0 || BranchContourMarkers.Count > 0)
             {
                 DrawOpenContourMarkers(canvas, camera);
             }
@@ -403,15 +431,77 @@ namespace NMDRAW.Rendering
 
         private void DrawOpenContourMarkers(SKCanvas canvas, ViewportCamera camera)
         {
-            for (int i = 0; i < OpenContourMarkers.Count; i++)
+            // 1. Açık kontur uçları (kırmızı hedef halkası; 0.001 mm gibi çok yakın çift uçlarda zoom'a göre birbirine karışmadan ayrışır)
+            int openCount = OpenContourMarkers.Count;
+            for (int i = 0; i < openCount; i++)
             {
                 camera.WorldToScreenDouble(OpenContourMarkers[i].X, OpenContourMarkers[i].Y, out double sx, out double sy);
-                if (sx < -30 || sx > camera.ViewportWidth + 30 || sy < -30 || sy > camera.ViewportHeight + 30)
+                if (sx < -36 || sx > camera.ViewportWidth + 36 || sy < -36 || sy > camera.ViewportHeight + 36)
                     continue;
+
+                double nearestOtherPx = double.PositiveInfinity;
+                if (openCount <= 512)
+                {
+                    for (int j = 0; j < openCount; j++)
+                    {
+                        if (i == j) continue;
+                        camera.WorldToScreenDouble(OpenContourMarkers[j].X, OpenContourMarkers[j].Y, out double ox, out double oy);
+                        double dx = sx - ox;
+                        double dy = sy - oy;
+                        double dPx = Math.Sqrt(dx * dx + dy * dy);
+                        if (dPx < nearestOtherPx) nearestOtherPx = dPx;
+                    }
+                }
+
+                float radius = 11.5f;
+                bool drawOuterBeacon = false;
+                if (nearestOtherPx < 2.5)
+                {
+                    // Uzak zoom'da 0.001 mm aralığın iki ucu üst üste bindiğinde uzaktan hemen fark edilen çift halka çiz
+                    radius = 11.5f;
+                    drawOuterBeacon = true;
+                }
+                else if (nearestOtherPx < 28.0)
+                {
+                    // Mikro-zoom'da iki uç birbirinden ayrılırken halkaları örtüşmeyecek şekilde ölçekle
+                    radius = (float)Math.Max(4.5, Math.Min(11.5, nearestOtherPx * 0.38));
+                }
+
                 var sp = new SKPoint((float)sx, (float)sy);
-                canvas.DrawCircle(sp, 11f, _openEndpointFillPaint);
-                canvas.DrawCircle(sp, 11f, _openEndpointCirclePaint);
-                canvas.DrawCircle(sp, 2.2f, _openEndpointCirclePaint);
+                canvas.DrawCircle(sp, radius, _openEndpointFillPaint);
+                canvas.DrawCircle(sp, radius, _openEndpointCirclePaint);
+                if (drawOuterBeacon)
+                {
+                    canvas.DrawCircle(sp, 16.5f, _openEndpointOuterHaloPaint);
+                }
+                canvas.DrawCircle(sp, 2.0f, _openEndpointCirclePaint);
+            }
+
+            // 2. Kesilmemiş 3'lü T-kavşak / dallanma noktaları (turuncu elmas + merkez nokta)
+            for (int i = 0; i < BranchContourMarkers.Count; i++)
+            {
+                camera.WorldToScreenDouble(BranchContourMarkers[i].X, BranchContourMarkers[i].Y, out double sx, out double sy);
+                if (sx < -36 || sx > camera.ViewportWidth + 36 || sy < -36 || sy > camera.ViewportHeight + 36)
+                    continue;
+
+                float fx = (float)sx;
+                float fy = (float)sy;
+                const float r = 10.5f;
+                if (_threadArrowPath == null)
+                    _threadArrowPath = new SKPath();
+                else
+                    _threadArrowPath.Reset();
+
+                _threadArrowPath.MoveTo(fx, fy - r);
+                _threadArrowPath.LineTo(fx + r, fy);
+                _threadArrowPath.LineTo(fx, fy + r);
+                _threadArrowPath.LineTo(fx - r, fy);
+                _threadArrowPath.Close();
+
+                canvas.DrawPath(_threadArrowPath, _branchJunctionFillPaint);
+                canvas.DrawPath(_threadArrowPath, _branchJunctionPaint);
+                _threadArrowPath.Reset();
+                canvas.DrawCircle(fx, fy, 2.0f, _branchJunctionPaint);
             }
         }
 
@@ -461,13 +551,13 @@ namespace NMDRAW.Rendering
 
                 if (entity.IsSelected)
                 {
-                    if (screenSpan < 1.5 && !(entity is CadText))
+                    if (screenSpan < 0.45 && !(entity is CadText))
                     {
                         camera.WorldToScreenDouble(eb.MinX, eb.MinY, out double sx, out double sy);
                         float fx = (float)sx;
                         float fy = (float)sy;
-                        canvas.DrawLine(fx - 0.8f, fy, fx + 0.8f, fy, _selectionGlowPaint);
-                        canvas.DrawLine(fx - 0.8f, fy, fx + 0.8f, fy, _selectionCorePaint);
+                        canvas.DrawLine(fx - 0.6f, fy, fx + 0.6f, fy, _selectionGlowPaint);
+                        canvas.DrawLine(fx - 0.6f, fy, fx + 0.6f, fy, _selectionCorePaint);
                         continue;
                     }
 
@@ -481,13 +571,13 @@ namespace NMDRAW.Rendering
                     CadColor resolved = document.ResolveEntityColor(entity);
                     _entityPaint.Color = new SKColor(resolved.R, resolved.G, resolved.B);
 
-                    if (screenSpan < 1.35 && !(entity is CadText))
+                    if (screenSpan < 0.45 && !(entity is CadText))
                     {
                         camera.WorldToScreenDouble(eb.MinX, eb.MinY, out double sx, out double sy);
                         float fx = (float)sx;
                         float fy = (float)sy;
                         _entityPaint.PathEffect = null;
-                        canvas.DrawLine(fx, fy, fx + 0.85f, fy, _entityPaint);
+                        canvas.DrawLine(fx, fy, fx + 0.65f, fy, _entityPaint);
                         continue;
                     }
 
@@ -537,7 +627,17 @@ namespace NMDRAW.Rendering
 
                 case CadArc arc:
                 {
-                    DrawWorldArc(canvas, camera, arc.Center, arc.Radius, arc.StartAngle, arc.EndAngle, paint);
+                    DrawWorldArc(
+                        canvas,
+                        camera,
+                        arc.Center,
+                        arc.Radius,
+                        arc.StartAngle,
+                        arc.EndAngle,
+                        paint,
+                        forceFullCircle: false,
+                        exactStartOverride: arc.StartPoint,
+                        exactEndOverride: arc.EndPoint);
                     break;
                 }
 
@@ -568,7 +668,9 @@ namespace NMDRAW.Rendering
                     if (Math.Abs(bulge) > 1e-6 &&
                         GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
                     {
-                        DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint);
+                        Point2D ccwStart = bulge > 0.0 ? p1 : p2;
+                        Point2D ccwEnd = bulge > 0.0 ? p2 : p1;
+                        DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint, false, ccwStart, ccwEnd);
                     }
                     else
                     {
@@ -605,7 +707,9 @@ namespace NMDRAW.Rendering
                         _threadPolylinePath.Reset();
                     }
                     hasPathChain = false;
-                    DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint);
+                    Point2D ccwStart = bulge > 0.0 ? p1 : p2;
+                    Point2D ccwEnd = bulge > 0.0 ? p2 : p1;
+                    DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint, false, ccwStart, ccwEnd);
                     continue;
                 }
 
@@ -631,12 +735,12 @@ namespace NMDRAW.Rendering
                 float cx1 = (float)(x0 + t1 * dx);
                 float cy1 = (float)(y0 + t1 * dy);
 
-                // Piksel-altı (< 0.55 px) yoğun köşeleri tek adımda birleştirerek binlerce gereksiz alt-çizgiyi ele
-                if (hasPathChain && t0 == 0.0 && Math.Abs(cx0 - lastPx) <= 0.05f && Math.Abs(cy0 - lastPy) <= 0.05f)
+                // Piksel-altı (< 0.45 px) yoğun ara köşeleri zinciri koparmadan birleştir
+                if (hasPathChain && t0 == 0.0 && Math.Abs(cx0 - lastPx) <= 0.65f && Math.Abs(cy0 - lastPy) <= 0.65f)
                 {
                     float stepDx = cx1 - lastPx;
                     float stepDy = cy1 - lastPy;
-                    if (stepDx * stepDx + stepDy * stepDy < 0.30f && s < segs - 1)
+                    if (stepDx * stepDx + stepDy * stepDy < 0.20f && s < segs - 1)
                     {
                         continue;
                     }
@@ -725,7 +829,9 @@ namespace NMDRAW.Rendering
             double startAngleWorldCCW,
             double endAngleWorldCCW,
             SKPaint paint,
-            bool forceFullCircle = false)
+            bool forceFullCircle = false,
+            Point2D? exactStartOverride = null,
+            Point2D? exactEndOverride = null)
         {
             double srDouble = radius * camera.ZoomScale;
             if (srDouble < 0.35) return;
@@ -736,7 +842,7 @@ namespace NMDRAW.Rendering
             double nearestX = Math.Max(0.0, Math.Min(scx, camera.ViewportWidth));
             double nearestY = Math.Max(0.0, Math.Min(scy, camera.ViewportHeight));
             double minDistToViewport = Math.Sqrt((scx - nearestX) * (scx - nearestX) + (scy - nearestY) * (scy - nearestY));
-            if (minDistToViewport > srDouble + 20.0)
+            if (minDistToViewport > srDouble + 24.0)
                 return;
 
             double dCorner1 = Math.Sqrt(scx * scx + scy * scy);
@@ -744,19 +850,20 @@ namespace NMDRAW.Rendering
             double dCorner3 = Math.Sqrt(scx * scx + (scy - camera.ViewportHeight) * (scy - camera.ViewportHeight));
             double dCorner4 = Math.Sqrt((scx - camera.ViewportWidth) * (scx - camera.ViewportWidth) + (scy - camera.ViewportHeight) * (scy - camera.ViewportHeight));
             double maxDistToViewport = Math.Max(Math.Max(dCorner1, dCorner2), Math.Max(dCorner3, dCorner4));
-            if (maxDistToViewport < srDouble - 20.0)
+            if (maxDistToViewport < srDouble - 24.0)
                 return;
 
             double sweep = forceFullCircle ? 360.0 : GeometryMath.GetSweepDegreesCCW(startAngleWorldCCW, endAngleWorldCCW);
+            bool isFullCircle = forceFullCircle || sweep >= 359.999999;
 
-            // Normal zoom seviyelerinde doğrudan donanım hızlandırmalı SKCanvas.DrawCircle / DrawArc kullan
-            if (srDouble <= 16000.0)
+            // Normal/uzak zoom seviyelerinde (sr <= 512 px) doğrudan donanım hızlandırmalı SKCanvas.DrawCircle / DrawArc kullan
+            if (srDouble <= 512.0)
             {
                 float fx = (float)scx;
                 float fy = (float)scy;
                 float fr = (float)srDouble;
 
-                if (forceFullCircle || sweep >= 359.999)
+                if (isFullCircle)
                 {
                     canvas.DrawCircle(fx, fy, fr, paint);
                 }
@@ -768,49 +875,180 @@ namespace NMDRAW.Rendering
                 return;
             }
 
-            // Ekstrem mikro-zoom (sr > 16.000 px): float32 rasterizer taşmasını önlemek için
-            // yalnızca görünür penceredeki açı aralığını 64-bit double ile örnekleyerek çiz
-            Point2D wTL = camera.ScreenToWorld(-60.0, -60.0);
-            Point2D wBR = camera.ScreenToWorld(camera.ViewportWidth + 60.0, camera.ViewportHeight + 60.0);
-            Point2D wTR = new Point2D(wBR.X, wTL.Y);
-            Point2D wBL = new Point2D(wTL.X, wBR.Y);
+            // Yakın ve ekstrem mikro-zoom (sr > 512 px, 0.001 mm ve altı dahil):
+            // Float32 titremesini ve yay uçlarında oluşan sahte kopuklukları %100 önlemek için
+            // görünür açı penceresini 64-bit double hassasiyetle tam başlangıç/bitiş noktalarına kilitleyerek çiz!
+            Point2D wTL = camera.ScreenToWorld(-64.0, -64.0);
+            Point2D wBR = camera.ScreenToWorld(camera.ViewportWidth + 64.0, camera.ViewportHeight + 64.0);
+            double viewMinX = Math.Min(wTL.X, wBR.X);
+            double viewMaxX = Math.Max(wTL.X, wBR.X);
+            double viewMinY = Math.Min(wTL.Y, wBR.Y);
+            double viewMaxY = Math.Max(wTL.Y, wBR.Y);
 
-            double a1 = center.AngleToDegrees(wTL);
-            double a2 = center.AngleToDegrees(wTR);
-            double a3 = center.AngleToDegrees(wBR);
-            double a4 = center.AngleToDegrees(wBL);
-            Point2D viewCenterWorld = camera.ScreenToWorld(camera.ViewportWidth * 0.5, camera.ViewportHeight * 0.5);
-            double baseAng = center.AngleToDegrees(viewCenterWorld);
+            double winStartDeg;
+            double winSpanDeg;
 
-            double maxHalfSpan = 0.0;
-            double[] cornerAngles = { a1, a2, a3, a4 };
-            for (int k = 0; k < 4; k++)
+            if (center.X >= viewMinX && center.X <= viewMaxX && center.Y >= viewMinY && center.Y <= viewMaxY)
             {
-                double diff = Math.Abs(((cornerAngles[k] - baseAng + 540.0) % 360.0) - 180.0);
-                if (diff > maxHalfSpan) maxHalfSpan = diff;
+                winStartDeg = 0.0;
+                winSpanDeg = 360.0;
             }
-            maxHalfSpan = Math.Min(180.0, maxHalfSpan + 2.0);
-
-            const int steps = 96;
-            double visStart = baseAng - maxHalfSpan;
-            double visSpan = maxHalfSpan * 2.0;
-
-            Point2D? prevPt = null;
-            for (int i = 0; i <= steps; i++)
+            else
             {
-                double ang = visStart + visSpan * i / steps;
-                bool insideArc = forceFullCircle || sweep >= 359.999 || GeometryMath.IsAngleInSweepCCW(ang, startAngleWorldCCW, endAngleWorldCCW, 1e-5);
-                if (!insideArc)
+                Point2D boxCenter = new Point2D((viewMinX + viewMaxX) * 0.5, (viewMinY + viewMaxY) * 0.5);
+                double refAng = center.AngleToDegrees(boxCenter);
+
+                double minDelta = double.PositiveInfinity;
+                double maxDelta = double.NegativeInfinity;
+                Point2D[] corners =
                 {
-                    prevPt = null;
-                    continue;
+                    new Point2D(viewMinX, viewMinY),
+                    new Point2D(viewMaxX, viewMinY),
+                    new Point2D(viewMaxX, viewMaxY),
+                    new Point2D(viewMinX, viewMaxY)
+                };
+
+                for (int k = 0; k < 4; k++)
+                {
+                    double cAng = center.AngleToDegrees(corners[k]);
+                    double signedDiff = ((cAng - refAng + 540.0) % 360.0) - 180.0;
+                    if (signedDiff < minDelta) minDelta = signedDiff;
+                    if (signedDiff > maxDelta) maxDelta = signedDiff;
                 }
 
-                Point2D curPt = Point2D.Polar(center, radius, ang);
-                if (prevPt.HasValue)
+                double padDeg = Math.Max(1e-5, (48.0 / srDouble) * (180.0 / Math.PI));
+                winStartDeg = refAng + minDelta - padDeg;
+                winSpanDeg = Math.Min(360.0, (maxDelta - minDelta) + 2.0 * padDeg);
+            }
+
+            if (isFullCircle)
+            {
+                DrawArcSweepInterval(
+                    canvas,
+                    camera,
+                    center,
+                    radius,
+                    srDouble,
+                    winStartDeg,
+                    0.0,
+                    winSpanDeg,
+                    360.0,
+                    true,
+                    Point2D.Zero,
+                    Point2D.Zero,
+                    paint);
+                return;
+            }
+
+            if (sweep <= 1e-11)
+                return;
+
+            Point2D exactStart = exactStartOverride ?? Point2D.Polar(center, radius, startAngleWorldCCW);
+            Point2D exactEnd = exactEndOverride ?? Point2D.Polar(center, radius, endAngleWorldCCW);
+
+            if (winSpanDeg >= 359.999)
+            {
+                DrawArcSweepInterval(
+                    canvas,
+                    camera,
+                    center,
+                    radius,
+                    srDouble,
+                    startAngleWorldCCW,
+                    0.0,
+                    sweep,
+                    sweep,
+                    false,
+                    exactStart,
+                    exactEnd,
+                    paint);
+                return;
+            }
+
+            double u0 = GeometryMath.NormalizeAngleDegrees(winStartDeg - startAngleWorldCCW);
+            double u1 = u0 + winSpanDeg;
+
+            double lo1 = Math.Max(0.0, u0);
+            double hi1 = Math.Min(sweep, u1);
+            if (hi1 - lo1 > 1e-11)
+            {
+                DrawArcSweepInterval(
+                    canvas,
+                    camera,
+                    center,
+                    radius,
+                    srDouble,
+                    startAngleWorldCCW,
+                    lo1,
+                    hi1,
+                    sweep,
+                    false,
+                    exactStart,
+                    exactEnd,
+                    paint);
+            }
+
+            double lo2 = Math.Max(0.0, u0 - 360.0);
+            double hi2 = Math.Min(sweep, u1 - 360.0);
+            if (hi2 - lo2 > 1e-11)
+            {
+                DrawArcSweepInterval(
+                    canvas,
+                    camera,
+                    center,
+                    radius,
+                    srDouble,
+                    startAngleWorldCCW,
+                    lo2,
+                    hi2,
+                    sweep,
+                    false,
+                    exactStart,
+                    exactEnd,
+                    paint);
+            }
+        }
+
+        private static void DrawArcSweepInterval(
+            SKCanvas canvas,
+            ViewportCamera camera,
+            Point2D center,
+            double radius,
+            double srDouble,
+            double baseStartDeg,
+            double offsetLoDeg,
+            double offsetHiDeg,
+            double totalArcSweepDeg,
+            bool isFullCircle,
+            Point2D exactStartPt,
+            Point2D exactEndPt,
+            SKPaint paint)
+        {
+            double spanDeg = offsetHiDeg - offsetLoDeg;
+            if (spanDeg <= 1e-11)
+                return;
+
+            double arcPixels = srDouble * (spanDeg * Math.PI / 180.0);
+            int steps = Math.Max(4, Math.Min(256, (int)Math.Ceiling(arcPixels / 10.0)));
+
+            Point2D prevPt = (!isFullCircle && offsetLoDeg <= 1e-11)
+                ? exactStartPt
+                : Point2D.Polar(center, radius, baseStartDeg + offsetLoDeg);
+
+            for (int i = 1; i <= steps; i++)
+            {
+                Point2D curPt;
+                if (!isFullCircle && i == steps && Math.Abs(offsetHiDeg - totalArcSweepDeg) <= 1e-11)
                 {
-                    DrawClippedWorldSegment(canvas, camera, prevPt.Value, curPt, paint);
+                    curPt = exactEndPt;
                 }
+                else
+                {
+                    double off = offsetLoDeg + (spanDeg * i) / steps;
+                    curPt = Point2D.Polar(center, radius, baseStartDeg + off);
+                }
+
+                DrawClippedWorldSegment(canvas, camera, prevPt, curPt, paint);
                 prevPt = curPt;
             }
         }

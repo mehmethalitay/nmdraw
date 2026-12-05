@@ -17,6 +17,7 @@ namespace NMDRAW.Core
         public CadDocument Document { get; }
         public ViewportCamera Camera { get; }
         public List<Point2D> OpenContourMarkers { get; } = new List<Point2D>();
+        public List<Point2D> BranchContourMarkers { get; } = new List<Point2D>();
 
         public WorkspaceTabSession(int untitledNumber)
         {
