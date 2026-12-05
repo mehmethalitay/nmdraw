@@ -22,7 +22,7 @@ namespace NMDRAW.Tools.Draw
 
         public IEnumerable<Point2D> GetExtraSnapPoints()
         {
-            return _chainPoints.Count > 0 ? new[] { _chainPoints[0] } : null;
+            return _chainPoints.Count > 0 ? _chainPoints : null;
         }
 
         public Point2D? GetDynamicBasePoint()

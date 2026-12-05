@@ -22,25 +22,86 @@
                            VerticalAlignment="Center"/>
             </Border>
 
-            <!-- Mod Butonları: GRID (F7), GSNAP (F9), OSNAP (F3), ORTHO (F8), POLAR (F10), OTRACK (F11), DYN (F12) -->
+            <!-- Mod Butonları + AutoCAD Tarzı Açılır OSNAP Mod Seçici Menüsü -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Center">
                 <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggleStyle}" Content="GRID (F7)" ToolTip="Dinamik 10'luk Izgara (0.001 mm) — F7" IsChecked="True" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnGridSnap" Style="{StaticResource StatusToggleStyle}" Content="GSNAP (F9)" ToolTip="Izgara Adımına Yakala — F9" IsChecked="False" Click="ModeButton_Click"/>
-                <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggleStyle}" Content="OSNAP (F3)" ToolTip="Nesne Referans Yakalama — F3" IsChecked="True" Click="ModeButton_Click"/>
+
+                <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggleStyle}" Margin="2,0,0,0" Content="OSNAP (F3)" ToolTip="Nesne Referans Yakalama Aç / Kapat — F3" IsChecked="True" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnOsnapPopupToggle"
+                              Style="{StaticResource StatusToggleStyle}"
+                              Margin="1,0,3,0"
+                              Padding="6,2"
+                              Content="▾ OSNAP (11)"
+                              Foreground="#4ADE80"
+                              ToolTip="AutoCAD OSNAP Modlarını Seç (Endpoint, Midpoint, Center, Geometric Center, Quadrant, Intersection, Perpendicular, Tangent, Extension, Node, Insertion, Nearest)"/>
+
+                <Popup x:Name="OsnapMenuPopup"
+                       PlacementTarget="{Binding ElementName=BtnSnap}"
+                       Placement="Top"
+                       VerticalOffset="-4"
+                       StaysOpen="False"
+                       AllowsTransparency="True"
+                       PopupAnimation="Fade"
+                       IsOpen="{Binding ElementName=BtnOsnapPopupToggle, Path=IsChecked, Mode=TwoWay}">
+                    <Border Background="#1B1E24"
+                            BorderBrush="#0078D7"
+                            BorderThickness="1.2"
+                            CornerRadius="4"
+                            Padding="12,10"
+                            Width="430">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="OBJECT SNAP (OSNAP) MODLARI"
+                                           Foreground="#33CCFF"
+                                           FontWeight="Bold"
+                                           FontSize="11.5"
+                                           VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="✓ Tümü" Style="{StaticResource CadToolButtonStyle}" MinHeight="20" Height="21" Padding="6,0" FontSize="10.5" Foreground="#4ADE80" Click="BtnOsnapSelectAll_Click"/>
+                                    <Button Content="↺ Standart" Style="{StaticResource CadToolButtonStyle}" MinHeight="20" Height="21" Padding="6,0" FontSize="10.5" Margin="3,0" Foreground="#38BDF8" Click="BtnOsnapDefault_Click"/>
+                                    <Button Content="✕ Temizle" Style="{StaticResource CadToolButtonStyle}" MinHeight="20" Height="21" Padding="6,0" FontSize="10.5" Foreground="#F87171" Click="BtnOsnapClearAll_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Separator Background="#2E3440" Margin="0,0,0,8"/>
+
+                            <UniformGrid Columns="2">
+                                <CheckBox x:Name="ChkEnd" Content="□ Endpoint (Uç Nokta)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                                <CheckBox x:Name="ChkPerp" Content="⊥ Perpendicular (90° Dikme)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+
+                                <CheckBox x:Name="ChkMid" Content="△ Midpoint (Orta Nokta)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                                <CheckBox x:Name="ChkTan" Content="⊤ Tangent (Teğet)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+
+                                <CheckBox x:Name="ChkCen" Content="○ Center (Çember / Yay)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                                <CheckBox x:Name="ChkExt" Content="··· Extension (Uzantı)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+
+                                <CheckBox x:Name="ChkGCen" Content="❂ Geometric Center (Kontur)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                                <CheckBox x:Name="ChkNode" Content="⊗ Node (Düğüm Noktası)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+
+                                <CheckBox x:Name="ChkQuad" Content="◇ Quadrant (Çeyrek 0°/90°)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                                <CheckBox x:Name="ChkIns" Content="❐ Insertion (Yazı Ekleme)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+
+                                <CheckBox x:Name="ChkInt" Content="✕ Intersection (Kesişim)" IsChecked="True" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                                <CheckBox x:Name="ChkNear" Content="⋈ Nearest (Kenar Üzeri)" IsChecked="False" Foreground="#E5E7EB" FontSize="11.5" Margin="2,4" Focusable="False" Click="SnapFilter_Click"/>
+                            </UniformGrid>
+
+                            <TextBlock Text="İpucu: Çizim sırasında tek seferlik mod için komut satırına TAN, PER, QUA, GCEN, MID, END, NEA yazabilirsiniz."
+                                       Foreground="#9CA3AF"
+                                       FontSize="10.5"
+                                       TextWrapping="Wrap"
+                                       Margin="2,8,2,0"/>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+
                 <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggleStyle}" Content="EKSEN (F8)" ToolTip="Tüm Araçlarda Anlık Eksen Kilidi (Ortho) — F8 veya basılı Shift" IsChecked="False" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggleStyle}" Content="POLAR (F10)" ToolTip="45° Katları Açısal Işın Yakalama — F10" IsChecked="False" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnOtrack" Style="{StaticResource StatusToggleStyle}" Content="OTRACK (F11)" ToolTip="Referans Nokta Hizalama Işını — F11" IsChecked="True" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnDyn" Style="{StaticResource StatusToggleStyle}" Content="DYN (F12)" ToolTip="İmlece Kilitli Skia Dynamic Input HUD — F12" IsChecked="True" Click="ModeButton_Click"/>
-
-                <Rectangle Width="1" Fill="#3E3E42" Margin="6,3"/>
-
-                <CheckBox x:Name="ChkEnd" Content="End" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
-                <CheckBox x:Name="ChkMid" Content="Mid" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
-                <CheckBox x:Name="ChkCen" Content="Cen" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
-                <CheckBox x:Name="ChkInt" Content="Int" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
             </StackPanel>
 
-            <!-- Canlı Parça Dış Ölçüsü ve Toplam Kesim Yolu Özeti -->
+            <!-- Canlı Parça Dış Ölçüsü ve Toplam Yol Özeti -->
             <TextBlock x:Name="SelectionSummaryText"
                        Grid.Column="2"
                        Text=""

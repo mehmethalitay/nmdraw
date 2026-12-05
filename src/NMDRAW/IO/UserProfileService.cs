@@ -44,6 +44,7 @@ namespace NMDRAW.IO
         public bool SnapMid { get; set; } = true;
         public bool SnapCen { get; set; } = true;
         public bool SnapInt { get; set; } = true;
+        public int SnapModesMask { get; set; } = (int)SnapMode.DefaultActive;
         public bool RightPanelCollapsed { get; set; } = false;
 
         public UserProfile Clone(string overrideName = null)
@@ -75,6 +76,7 @@ namespace NMDRAW.IO
                 SnapMid = SnapMid,
                 SnapCen = SnapCen,
                 SnapInt = SnapInt,
+                SnapModesMask = SnapModesMask,
                 RightPanelCollapsed = RightPanelCollapsed
             };
         }
@@ -314,6 +316,7 @@ namespace NMDRAW.IO
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"snapMid\": {0},\n", p.SnapMid ? "true" : "false");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"snapCen\": {0},\n", p.SnapCen ? "true" : "false");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"snapInt\": {0},\n", p.SnapInt ? "true" : "false");
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"snapModesMask\": {0},\n", p.SnapModesMask);
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"rightPanelCollapsed\": {0}\n", p.RightPanelCollapsed ? "true" : "false");
                 sb.Append(i < Profiles.Count - 1 ? "    },\n" : "    }\n");
             }
@@ -368,6 +371,7 @@ namespace NMDRAW.IO
                 p.SnapMid = ExtractJsonBool(block, "snapMid", true);
                 p.SnapCen = ExtractJsonBool(block, "snapCen", true);
                 p.SnapInt = ExtractJsonBool(block, "snapInt", true);
+                p.SnapModesMask = (int)Math.Round(ExtractJsonDouble(block, "snapModesMask", (int)SnapMode.DefaultActive));
                 p.RightPanelCollapsed = ExtractJsonBool(block, "rightPanelCollapsed", false);
                 list.Add(p);
             }

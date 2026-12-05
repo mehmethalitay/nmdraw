@@ -77,6 +77,7 @@ namespace NMDRAW.Tools
 
         public string Name => "SELECT";
         public bool ShowPickbox => !IsAnyBoxVisible && !_activeGrip.HasValue;
+        public bool IsGripEditingActive => _activeGrip.HasValue;
         public bool IsIdleForContextMenu => !IsAnyBoxVisible && !_pendingEmptyPress && !_activeGrip.HasValue;
 
         public IReadOnlyList<GripHandle> VisibleGrips => _grips;

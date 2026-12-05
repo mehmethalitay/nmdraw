@@ -433,25 +433,35 @@ namespace NMDRAW.UI
             Point2D? dynBase = _activeTool?.GetDynamicBasePoint();
             _editorContext.HasExplicitTypedAngle = _renderer.DynamicInput.HasTypedAngle;
 
-            // Rotate ve Mirror açı/eksen adımlarında Polar, Otrack, GridSnap ve OSNAP kilitlerini kapatarak
-            // 360° serbest dönüş sağla; F8 (Ortho) veya Shift açıkken ise anlık 0°/90°/180°/270° eksen kilidi uygula!
+            // Rotate ve Mirror açı/eksen adımlarında Polar, Otrack ve GridSnap kilitlerini kapatarak
+            // boş alanda 360° serbest dönüş sağla; nesne üzerine gelindiğinde OSNAP yakalamasını ve F8/Shift eksen kilidini koru!
             if (IsFreeAngleRotationOrMirrorActive())
             {
-                _currentSnap = null;
                 _renderer.Tracking.ActiveRays.Clear();
                 hasSnapOrLock = false;
 
                 if (_renderer.DynamicInput.HasAnyTypedValue && dynBase.HasValue)
                 {
+                    _currentSnap = null;
                     Point2D locked = _renderer.DynamicInput.ApplyAxisLocks(dynBase, rawWorld, _activeTool?.Name ?? "SELECT");
                     hasSnapOrLock = true;
                     return locked;
                 }
+
+                _currentSnap = _snapEngine.FindSnap(_document, rawWorld, _camera.ZoomScale, _activeTool?.GetExtraSnapPoints(), dynBase);
+                if (_currentSnap.HasValue)
+                {
+                    hasSnapOrLock = true;
+                    return _currentSnap.Value.Point;
+                }
                 return rawWorld;
             }
 
-            _currentSnap = (_activeTool != null && !_activeTool.ShowPickbox)
-                ? _snapEngine.FindSnap(_document, rawWorld, _camera.ZoomScale, _activeTool.GetExtraSnapPoints())
+            bool canSnap = _activeTool != null &&
+                           (_activeTool == _selectionTool ? _selectionTool.IsGripEditingActive : !_activeTool.ShowPickbox);
+
+            _currentSnap = canSnap
+                ? _snapEngine.FindSnap(_document, rawWorld, _camera.ZoomScale, _activeTool.GetExtraSnapPoints(), dynBase)
                 : null;
 
             Point2D candidate = rawWorld;
@@ -463,7 +473,7 @@ namespace NMDRAW.UI
                 hasSnapOrLock = true;
                 _renderer.Tracking.RegisterHoveredSnap(candidate);
             }
-            else if (_activeTool != null && !_activeTool.ShowPickbox)
+            else if (canSnap)
             {
                 // Polar Tracking (F10) ve Object Snap Tracking (F11)
                 candidate = _renderer.Tracking.ApplyTracking(
@@ -489,8 +499,15 @@ namespace NMDRAW.UI
                 _renderer.Tracking.ActiveRays.Clear();
             }
 
-            // Eksen kilidi (F8 veya Shift) aktifken tüm araçlarda hareket eksen yönünde tutulur
-            if (dynBase.HasValue && _editorContext.IsEffectiveOrtho && !_renderer.DynamicInput.HasTypedAngle)
+            // Eksen kilidi (F8 veya Shift) aktifken ve doğrudan OSNAP yakalaması yokken hareket eksen yönünde tutulur
+            // (Dikdörtgen, Yay ve Ölçü araçlarında iki boyutlu köşe/yarıçap/ofset hareketi korunur)
+            if (!hasSnapOrLock &&
+                dynBase.HasValue &&
+                _editorContext.IsEffectiveOrtho &&
+                !_renderer.DynamicInput.HasTypedAngle &&
+                !(_activeTool is RectangleTool) &&
+                !(_activeTool is ArcTool) &&
+                !(_activeTool is DimensionTool))
             {
                 candidate = _editorContext.ApplyConstraint(dynBase, candidate, hasSnapOrLock, rawWorld);
             }
@@ -575,9 +592,13 @@ namespace NMDRAW.UI
                     ? GeometryMath.ApplyOrtho(dynBase.Value, rawWorld)
                     : effectiveWorld;
             }
-            else
+            else if (!(_activeTool is RectangleTool) && !(_activeTool is ArcTool) && !(_activeTool is DimensionTool))
             {
                 _lastHudCursorWorld = _editorContext.ApplyConstraint(dynBase, effectiveWorld, hasSnapOrLock, rawWorld);
+            }
+            else
+            {
+                _lastHudCursorWorld = effectiveWorld;
             }
 
             // Alt tuşu basılıyken Anlık Boşluk Ölçer (Quick Measure)
@@ -653,6 +674,7 @@ namespace NMDRAW.UI
                 _renderer.DynamicInput.ResetAll();
                 CanvasHost.CaptureMouse();
                 _activeTool?.OnMouseDown(effectiveWorld, rawWorld, screenPos, 0, isShift, hasSnapOrLock);
+                _snapEngine.OneShotOverrideMode = null;
                 _lastHudCursorWorld = effectiveWorld;
             }
             else if (e.ChangedButton == MouseButton.Right)
@@ -1228,6 +1250,8 @@ namespace NMDRAW.UI
             HideGripMiniMenu();
             CommandLine.AllowSpaceInInput = false;
             _renderer.DynamicInput.ResetAll();
+            _snapEngine.OneShotOverrideMode = null;
+            _snapEngine.ClearAcquiredExtensions();
 
             if (_activeTool is ArrayTool && !(tool is ArrayTool))
                 DetachInteractiveArrayBar();
@@ -1288,6 +1312,24 @@ namespace NMDRAW.UI
 
             if (_activeTool != null && (_activeTool != _selectionTool || !_selectionTool.IsIdleForContextMenu))
             {
+                // Çizim/düzenleme sırasında tek seferlik AutoCAD OSNAP geçersiz kılma (TAN, PER, QUA, GCEN, MID, END, CEN, INT, EXT, NOD, INS, NEA)
+                bool canOverrideOsnap = _activeTool == _selectionTool
+                    ? _selectionTool.IsGripEditingActive
+                    : !_activeTool.ShowPickbox;
+
+                if (!CommandLine.AllowSpaceInInput &&
+                    canOverrideOsnap &&
+                    SnapEngine.TryParseOverrideKeyword(input, out SnapMode oneShotMode, out string oneShotLabel))
+                {
+                    _snapEngine.OneShotOverrideMode = oneShotMode;
+                    _renderer.DynamicInput.ResetBuffer();
+                    CommandLine.AppendLog("Tek seferlik OSNAP aktif: " + oneShotLabel + " — Hedef nesneyi tıklayın.");
+                    RefreshDynamicLockedPreview();
+                    if (CommandLine.HasInputFocus)
+                        CanvasHost.Focus();
+                    return;
+                }
+
                 if (_activeTool.OnCommandInput(input))
                 {
                     _renderer.DynamicInput.ResetBuffer();
@@ -1614,6 +1656,11 @@ namespace NMDRAW.UI
                     OpenProfileSettingsDialog();
                     break;
 
+                case "OSNAP":
+                case "OS":
+                    StatusBar.BtnOsnapPopupToggle.IsChecked = true;
+                    break;
+
                 case "UPDATE":
                 case "GUNCELLE":
                     _ = TriggerInteractiveAppUpdateAsync();
@@ -1631,6 +1678,8 @@ namespace NMDRAW.UI
             CommandLine.AllowSpaceInInput = false;
             CommandLine.ClearInput();
             _renderer.DynamicInput.ResetAll();
+            _snapEngine.OneShotOverrideMode = null;
+            _snapEngine.ClearAcquiredExtensions();
             _renderer.OpenContourMarkers.Clear();
             _currentQuickMeasure = null;
 
@@ -2375,6 +2424,7 @@ namespace NMDRAW.UI
             StatusBar.IsSnapMidEnabled = p.SnapMid;
             StatusBar.IsSnapCenEnabled = p.SnapCen;
             StatusBar.IsSnapIntEnabled = p.SnapInt;
+            StatusBar.ActiveSnapModes = (SnapMode)p.SnapModesMask;
 
             SetRightPanelCollapsed(p.RightPanelCollapsed);
             SyncModesFromStatusBar();
@@ -2398,6 +2448,7 @@ namespace NMDRAW.UI
             p.SnapMid = StatusBar.IsSnapMidEnabled;
             p.SnapCen = StatusBar.IsSnapCenEnabled;
             p.SnapInt = StatusBar.IsSnapIntEnabled;
+            p.SnapModesMask = (int)StatusBar.ActiveSnapModes;
             p.RightPanelCollapsed = _isRightPanelCollapsed;
             _profileService.Save();
         }

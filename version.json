@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.3",
-    "publishedAt":  "2026-12-05T22:18:27+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.3/NMDRAW-Release.zip",
-    "sha256":  "8d070fd89ec84d9ad6d908c4b538b2a7935b7e14ddede284335b75898a940849",
-    "notes":  "Kalici kullanici profili sistemi, gelismis Dimension olcu stili ayarlari ve coklu secimde toplu ozellik duzenleme destegi eklendi."
+    "version":  "1.8.4",
+    "publishedAt":  "2026-12-05T22:41:06+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.4/NMDRAW-Release.zip",
+    "sha256":  "7bcacc7b87b2bf0f16cf38043d0053dcf86274f788d1b379d208868ba3799a3f",
+    "notes":  "NMDRAW 2D - 12 AutoCAD OSNAP modu (Endpoint, Midpoint, Center, Geometric Center, Quadrant, Intersection, Extension, Perpendicular, Tangent, Node, Insertion, Nearest), alt cubuk OSNAP acilir secim menusu, tek seferlik OSNAP kisayollari ve profil kaydi eklendi."
 }

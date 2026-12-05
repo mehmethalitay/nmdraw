@@ -28,7 +28,7 @@ namespace NMDRAW.Tools
 
         public Point2D ApplyConstraint(Point2D? basePoint, Point2D candidateWorld, bool hasActiveSnap, Point2D? rawCursorHint = null)
         {
-            if (!HasExplicitTypedAngle && IsEffectiveOrtho && basePoint.HasValue)
+            if (!hasActiveSnap && !HasExplicitTypedAngle && IsEffectiveOrtho && basePoint.HasValue)
             {
                 Point2D bp = basePoint.Value;
                 Point2D dirRef = rawCursorHint ?? candidateWorld;

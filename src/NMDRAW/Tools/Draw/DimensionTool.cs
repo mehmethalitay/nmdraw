@@ -65,7 +65,7 @@ namespace NMDRAW.Tools.Draw
             }
             else if (_step == Step.PickDimLineLocation)
             {
-                _previewPt = rawWorld;
+                _previewPt = hasSnap ? snappedOrConstrainedWorld : rawWorld;
                 _ctx.RequestRedraw();
             }
         }
@@ -100,7 +100,7 @@ namespace NMDRAW.Tools.Draw
                     break;
 
                 case Step.PickDimLineLocation:
-                    CommitDimension(rawWorld);
+                    CommitDimension(hasSnap ? snappedOrConstrainedWorld : rawWorld);
                     break;
             }
         }

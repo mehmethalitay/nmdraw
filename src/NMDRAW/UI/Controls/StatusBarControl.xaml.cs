@@ -13,6 +13,7 @@ namespace NMDRAW.UI.Controls
         public StatusBarControl()
         {
             InitializeComponent();
+            UpdateOsnapBadgeLabel();
         }
 
         public bool IsGridEnabled { get => BtnGrid.IsChecked == true; set => BtnGrid.IsChecked = value; }
@@ -22,10 +23,11 @@ namespace NMDRAW.UI.Controls
         public bool IsPolarEnabled { get => BtnPolar.IsChecked == true; set => BtnPolar.IsChecked = value; }
         public bool IsOsnapTrackEnabled { get => BtnOtrack.IsChecked == true; set => BtnOtrack.IsChecked = value; }
         public bool IsDynamicInputEnabled { get => BtnDyn.IsChecked == true; set => BtnDyn.IsChecked = value; }
-        public bool IsSnapEndEnabled { get => ChkEnd.IsChecked == true; set => ChkEnd.IsChecked = value; }
-        public bool IsSnapMidEnabled { get => ChkMid.IsChecked == true; set => ChkMid.IsChecked = value; }
-        public bool IsSnapCenEnabled { get => ChkCen.IsChecked == true; set => ChkCen.IsChecked = value; }
-        public bool IsSnapIntEnabled { get => ChkInt.IsChecked == true; set => ChkInt.IsChecked = value; }
+
+        public bool IsSnapEndEnabled { get => ChkEnd.IsChecked == true; set { ChkEnd.IsChecked = value; UpdateOsnapBadgeLabel(); } }
+        public bool IsSnapMidEnabled { get => ChkMid.IsChecked == true; set { ChkMid.IsChecked = value; UpdateOsnapBadgeLabel(); } }
+        public bool IsSnapCenEnabled { get => ChkCen.IsChecked == true; set { ChkCen.IsChecked = value; UpdateOsnapBadgeLabel(); } }
+        public bool IsSnapIntEnabled { get => ChkInt.IsChecked == true; set { ChkInt.IsChecked = value; UpdateOsnapBadgeLabel(); } }
 
         public SnapMode ActiveSnapModes
         {
@@ -35,9 +37,46 @@ namespace NMDRAW.UI.Controls
                 if (ChkEnd.IsChecked == true) mode |= SnapMode.Endpoint;
                 if (ChkMid.IsChecked == true) mode |= SnapMode.Midpoint;
                 if (ChkCen.IsChecked == true) mode |= SnapMode.Center;
+                if (ChkGCen.IsChecked == true) mode |= SnapMode.GeometricCenter;
+                if (ChkNode.IsChecked == true) mode |= SnapMode.Node;
+                if (ChkQuad.IsChecked == true) mode |= SnapMode.Quadrant;
                 if (ChkInt.IsChecked == true) mode |= SnapMode.Intersection;
+                if (ChkExt.IsChecked == true) mode |= SnapMode.Extension;
+                if (ChkIns.IsChecked == true) mode |= SnapMode.Insertion;
+                if (ChkPerp.IsChecked == true) mode |= SnapMode.Perpendicular;
+                if (ChkTan.IsChecked == true) mode |= SnapMode.Tangent;
+                if (ChkNear.IsChecked == true) mode |= SnapMode.Nearest;
                 return mode;
             }
+            set
+            {
+                ChkEnd.IsChecked = (value & SnapMode.Endpoint) != 0;
+                ChkMid.IsChecked = (value & SnapMode.Midpoint) != 0;
+                ChkCen.IsChecked = (value & SnapMode.Center) != 0;
+                ChkGCen.IsChecked = (value & SnapMode.GeometricCenter) != 0;
+                ChkNode.IsChecked = (value & SnapMode.Node) != 0;
+                ChkQuad.IsChecked = (value & SnapMode.Quadrant) != 0;
+                ChkInt.IsChecked = (value & SnapMode.Intersection) != 0;
+                ChkExt.IsChecked = (value & SnapMode.Extension) != 0;
+                ChkIns.IsChecked = (value & SnapMode.Insertion) != 0;
+                ChkPerp.IsChecked = (value & SnapMode.Perpendicular) != 0;
+                ChkTan.IsChecked = (value & SnapMode.Tangent) != 0;
+                ChkNear.IsChecked = (value & SnapMode.Nearest) != 0;
+                UpdateOsnapBadgeLabel();
+            }
+        }
+
+        private void UpdateOsnapBadgeLabel()
+        {
+            if (BtnOsnapPopupToggle == null) return;
+            int count = 0;
+            SnapMode m = ActiveSnapModes;
+            for (int bit = 0; bit < 12; bit++)
+            {
+                if (((int)m & (1 << bit)) != 0)
+                    count++;
+            }
+            BtnOsnapPopupToggle.Content = string.Format(CultureInfo.InvariantCulture, "▾ OSNAP ({0})", count);
         }
 
         public void UpdateCoordinates(Point2D worldPoint, double zoomScale, double gridStepMm)
@@ -89,6 +128,29 @@ namespace NMDRAW.UI.Controls
 
             ModesChanged?.Invoke(this, EventArgs.Empty);
         }
-        private void SnapFilter_Click(object sender, RoutedEventArgs e) => ModesChanged?.Invoke(this, EventArgs.Empty);
+
+        private void SnapFilter_Click(object sender, RoutedEventArgs e)
+        {
+            UpdateOsnapBadgeLabel();
+            ModesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void BtnOsnapSelectAll_Click(object sender, RoutedEventArgs e)
+        {
+            ActiveSnapModes = SnapMode.All;
+            ModesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void BtnOsnapDefault_Click(object sender, RoutedEventArgs e)
+        {
+            ActiveSnapModes = SnapMode.DefaultActive;
+            ModesChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void BtnOsnapClearAll_Click(object sender, RoutedEventArgs e)
+        {
+            ActiveSnapModes = SnapMode.None;
+            ModesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 }
