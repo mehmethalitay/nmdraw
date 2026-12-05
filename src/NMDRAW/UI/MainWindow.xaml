@@ -164,11 +164,13 @@
                                     </StackPanel>
                                 </Button>
 
-                                <UniformGrid Rows="2" Columns="2" VerticalAlignment="Center" Margin="1,0,0,0">
-                                    <Button x:Name="BtnOverkill" Style="{StaticResource CadToolButtonStyle}" Padding="5,2" Content="🧹 Overkill" ToolTip="Üst Üste Binen / Kolineer Çizgileri Temizle — Kısayol: OVERKILL" Click="BtnOverkill_Click"/>
-                                    <Button x:Name="BtnExplode" Style="{StaticResource CadToolButtonStyle}" Padding="5,2" Content="❖ Explode" ToolTip="Birleşik Nesneyi Patlat — Kısayol: X" Click="BtnExplode_Click"/>
-                                    <Button x:Name="BtnTextExplode" Style="{StaticResource CadToolButtonStyle}" Padding="5,2" Content="🅰 Text Exp" ToolTip="Yazıyı Kesim Konturlarına Patlat — Kısayol: TXTEXP" Click="BtnTextExplode_Click"/>
-                                    <Button x:Name="BtnContourCheck" Style="{StaticResource CadToolButtonStyle}" Padding="5,2" Content="◎ Kontur" Foreground="#FBBF24" ToolTip="Açık Kontur Uçlarını Denetle (0.01 mm)" Click="BtnContourCheck_Click"/>
+                                <UniformGrid Rows="3" Columns="2" VerticalAlignment="Center" Margin="1,0,0,0">
+                                    <Button x:Name="BtnOverkill" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="🧹 Overkill" ToolTip="Üst Üste Binen / Kolineer Çizgileri Temizle — Kısayol: OVERKILL" Click="BtnOverkill_Click"/>
+                                    <Button x:Name="BtnExplode" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="❖ Explode" ToolTip="Birleşik Nesneyi Patlat — Kısayol: X" Click="BtnExplode_Click"/>
+                                    <Button x:Name="BtnTextExplode" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="🅰 Text Exp" ToolTip="Yazıyı Kesim Konturlarına Patlat — Kısayol: TXTEXP" Click="BtnTextExplode_Click"/>
+                                    <Button x:Name="BtnContourCheck" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="◎ Kontur" Foreground="#FBBF24" ToolTip="Açık Kontur Uçlarını Denetle (0.01 mm)" Click="BtnContourCheck_Click"/>
+                                    <Button x:Name="BtnNestHome" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="⊞ Dizilim" Foreground="#4ADE80" ToolTip="En İyi Yerleştirme / Plakadan Kaç Adet Çıkar? — Kısayol: NEST" Click="BtnNest_Click"/>
+                                    <Button x:Name="BtnScreenshotHome" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="📷 Görüntü" Foreground="#38BDF8" ToolTip="Çizim Alanının Tam Sığmış 4K Ekran Görüntüsünü Al — Kısayol: PNG / Ctrl+P" Click="BtnScreenshot_Click"/>
                                 </UniformGrid>
                             </StackPanel>
                             <TextBlock Grid.Row="1" Text="MHA KÖPRÜ &amp; CNC ARAÇLARI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
@@ -310,28 +312,35 @@
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
 
-                        <!-- GRUP 3: DOĞRULAMA & SHEETCAM ÇIKTI -->
+                        <!-- GRUP 3: OTOMATİK DİZİLİM, DOĞRULAMA & SHEETCAM ÇIKTI -->
                         <Grid Margin="2,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="58"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnCncContourCheck" Style="{StaticResource RibbonLargeButtonStyle}" Width="106" ToolTip="Açık Kontur Uçlarını Kırmızı Dairelerle İşaretle (0.01 mm)" Click="BtnContourCheck_Click">
+                                <Button x:Name="BtnCncNest" Style="{StaticResource RibbonLargeButtonStyle}" Width="112" ToolTip="Seçili Şekilden Plakada Maksimum Kaç Adet Çıkacağını Hesapla ve İç İçe Yerleştir — Kısayol: NEST" Click="BtnNest_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="⊞" FontSize="19" Foreground="#4ADE80" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="En İyi Dizilim" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnCncContourCheck" Style="{StaticResource RibbonLargeButtonStyle}" Width="104" ToolTip="Açık Kontur Uçlarını Kırmızı Dairelerle İşaretle (0.01 mm)" Click="BtnContourCheck_Click">
                                     <StackPanel>
                                         <TextBlock Text="◎" FontSize="18" Foreground="#FBBF24" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Kontur Kontrolü" FontSize="10.5" Foreground="#FBBF24" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnCncSaveDxf" Style="{StaticResource RibbonLargeButtonStyle}" Width="114" ToolTip="SheetCAM ve Mach3 Uyumlu AutoCAD 2007 (AC1021) DXF Kaydet" Click="BtnSaveAs_Click">
+                                <Button x:Name="BtnCncSaveDxf" Style="{StaticResource RibbonLargeButtonStyle}" Width="112" ToolTip="SheetCAM ve Mach3 Uyumlu AutoCAD 2007 (AC1021) DXF Kaydet" Click="BtnSaveAs_Click">
                                     <StackPanel>
                                         <TextBlock Text="💾" FontSize="17" HorizontalAlignment="Center"/>
                                         <TextBlock Text="DXF R2007 Kaydet" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="DOĞRULAMA &amp; SHEETCAM ÇIKTISI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="OTOMATİK DİZİLİM (NEST) &amp; SHEETCAM ÇIKTISI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                     </StackPanel>
@@ -348,21 +357,28 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnViewZoomExtents" Style="{StaticResource RibbonLargeButtonStyle}" Width="112" ToolTip="Tüm Çizimi Ekrana Sığdır — Kısayol: ZE / Orta Tuş Çift Tık" Click="BtnZoomExtents_Click">
+                                <Button x:Name="BtnViewZoomExtents" Style="{StaticResource RibbonLargeButtonStyle}" Width="110" ToolTip="Tüm Çizimi Ekrana Sığdır — Kısayol: ZE / Orta Tuş Çift Tık" Click="BtnZoomExtents_Click">
                                     <StackPanel>
                                         <TextBlock Text="⊞" FontSize="19" Foreground="#33CCFF" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Tümünü Sığdır" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnViewZoomSelected" Style="{StaticResource RibbonLargeButtonStyle}" Width="106" ToolTip="Seçili Nesnelere Odaklan — Kısayol: ZS" Click="BtnZoomSelection_Click">
+                                <Button x:Name="BtnViewZoomSelected" Style="{StaticResource RibbonLargeButtonStyle}" Width="104" ToolTip="Seçili Nesnelere Odaklan — Kısayol: ZS" Click="BtnZoomSelection_Click">
                                     <StackPanel>
                                         <TextBlock Text="⌖" FontSize="19" Foreground="#4ADE80" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Seçime Yaklaş" FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
+
+                                <Button x:Name="BtnViewScreenshot" Style="{StaticResource RibbonLargeButtonStyle}" Width="118" ToolTip="Çizim Alanının Tam Ekrana Sığmış 4K Yüksek Çözünürlüklü Görüntüsünü Kaydet ve Panoya Kopyala — Kısayol: PNG / Ctrl+P" Click="BtnScreenshot_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="📷" FontSize="18" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="4K Ekran Görüntüsü" FontSize="10.5" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="KAMERA &amp; ODAKLAMA" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="KAMERA &amp; 4K EKRAN GÖRÜNTÜSÜ" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="8,2"/>
@@ -441,6 +457,7 @@
                 <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="📄 Yeni" ToolTip="Yeni Çizim (Ctrl+N)" Click="BtnNew_Click"/>
                 <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="📂 Aç" ToolTip="DXF Dosyası Aç (Ctrl+O)" Click="BtnOpen_Click"/>
                 <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="💾 Kaydet" Foreground="#4ADE80" ToolTip="Hızlı Kaydet: Ctrl+S | Farklı Kaydet: Ctrl+Shift+S" Click="BtnSave_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="📷 PNG" Foreground="#38BDF8" ToolTip="Çizimi Tam Sığdırarak 4K Ekran Görüntüsü Kaydet ve Panoya Kopyala (Ctrl+P / PNG)" Click="BtnScreenshot_Click"/>
                 <Rectangle Width="1" Fill="#33363F" Margin="4,4"/>
                 <Button x:Name="BtnUndo" Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="↶ Geri" ToolTip="Geri Al (Ctrl+Z)" Click="BtnUndo_Click"/>
                 <Button x:Name="BtnRedo" Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="↷ İleri" ToolTip="İleri Al (Ctrl+Y)" Click="BtnRedo_Click"/>
@@ -498,6 +515,52 @@
             </StackPanel>
         </Border>
 
+        <!-- 2B. MODALSIZ CANLI EN İYİ YERLEŞTİRME (NESTING — KAÇ ADET ÇIKAR?) AYAR ÇUBUĞU -->
+        <Border x:Name="NestingContextBar"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="#172420"
+                BorderBrush="#22C55E"
+                BorderThickness="0,0,0,1.5"
+                Padding="8,5"
+                PreviewKeyDown="NestingContextBar_PreviewKeyDown">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="⊞ EN İYİ DİZİLİM:" Foreground="#4ADE80" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+
+                <TextBlock Text="En X:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <TextBox x:Name="TxtNestWidth" Width="56" Text="1000" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Plaka / Blok Eni (mm)" TextChanged="NestingInput_TextChanged"/>
+
+                <TextBlock Text="Boy Y:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
+                <TextBox x:Name="TxtNestHeight" Width="56" Text="500" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Plaka / Blok Boyu (mm)" TextChanged="NestingInput_TextChanged"/>
+
+                <TextBlock Text="Boşluk:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
+                <TextBox x:Name="TxtNestSpacing" Width="44" Text="2.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Parçalar Arası Kesim Payı / Boşluk (mm)" TextChanged="NestingInput_TextChanged"/>
+
+                <TextBlock Text="Kenar:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
+                <TextBox x:Name="TxtNestMargin" Width="44" Text="5.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Plaka Dış Kenar Güvenlik Payı (mm)" TextChanged="NestingInput_TextChanged"/>
+
+                <TextBlock Text="Yön:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
+                <ComboBox x:Name="CmbNestRot" Width="156" Height="24" Focusable="False" VerticalContentAlignment="Center" SelectionChanged="NestingRot_SelectionChanged">
+                    <ComboBoxItem Content="Kenetlemeli (0°/90°/180°)" Tag="All" IsSelected="True"/>
+                    <ComboBoxItem Content="Karşılıklı Söve (0°+180°)" Tag="Zero180"/>
+                    <ComboBoxItem Content="Sabit Açı (Yalnız 0°)" Tag="ZeroOnly"/>
+                </ComboBox>
+
+                <CheckBox x:Name="ChkNestBorder" Content="Çerçeve" IsChecked="True" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="7,0,0,0" Click="NestingBorder_Click"/>
+
+                <Button Content="⊕ Alan Seç" Style="{StaticResource CadToolButtonStyle}" Foreground="#FACC15" Padding="7,2" Margin="7,0,0,0" ToolTip="Çizimdeki bir dikdörtgen çerçeveye tıklayın veya iki köşe seçin" Click="BtnNestPickArea_Click"/>
+
+                <Border Background="#11291B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="3" Padding="8,2" Margin="7,0,0,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="LblNestSummary" Text="0 ADET (%0.0)" Foreground="#4ADE80" FontFamily="Consolas" FontWeight="Bold" FontSize="12"/>
+                </Border>
+
+                <Rectangle Width="1" Fill="#2D4A3A" Margin="8,2"/>
+
+                <Button Content="✓ Yerleştir (Enter)" Style="{StaticResource CadToolButtonStyle}" Foreground="#4ADE80" Padding="8,3" Click="BtnNestCommit_Click"/>
+                <Button Content="✕ İptal (Esc)" Style="{StaticResource CadToolButtonStyle}" Foreground="#F87171" Padding="8,3" Margin="4,0,0,0" Click="BtnNestCancel_Click"/>
+            </StackPanel>
+        </Border>
+
         <!-- 3. ORTA ALAN: SkiaSharp 2D Tuval + Çok İşlevli Grip Mini-Menü Katmanı + Sağ Panel -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
@@ -530,6 +593,9 @@
                         <Separator Background="#3E3E42"/>
                         <MenuItem Header="⌖ Seçime Yaklaş (Zoom Selected)" Click="BtnZoomSelection_Click"/>
                         <MenuItem Header="⊞ Tümünü Ekrana Sığdır (Zoom Extents)" Click="BtnZoomExtents_Click"/>
+                        <Separator Background="#3E3E42"/>
+                        <MenuItem Header="⊞ En İyi Yerleştirme — Kaç Adet Çıkar? (NEST)" Click="BtnNest_Click"/>
+                        <MenuItem Header="📷 Tam Sığdırılmış 4K Ekran Görüntüsü Al (Ctrl+P)" Click="BtnScreenshot_Click"/>
                     </ContextMenu>
                 </Border.ContextMenu>
 

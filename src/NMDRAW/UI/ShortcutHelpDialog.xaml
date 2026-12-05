@@ -39,6 +39,7 @@
 Ctrl + O          DXF Dosyası Aç
 Ctrl + S          Hızlı Kaydet (DXF R2007)
 Ctrl + Shift + S  Farklı Kaydet (DXF R2007)
+Ctrl + P          4K Tam Sığdırılmış Ekran Görüntüsü
 Ctrl + Z / Y      Geri Al / İleri Al
 Ctrl + C          Panoya Kopyala
 Ctrl + Shift + C  Baz Noktalı Kopyala (OSNAP)
@@ -88,6 +89,8 @@ AR                Canlı Etkileşimli Array
 MA                Match Properties (Özellik Kopyala)
 BR                Break at Point (Noktadan Böl)
 MHA               Köprü / Kanal Kesici (0.001 mm)
+NEST / DIZ        En İyi Yerleştirme (Kaç Adet Çıkar?)
+PNG / GORUNTU     4K Otomatik Sığdırmalı Görüntü Al
 X                 Explode (Patlat)
 PE                Pedit Join (G02/G03 Birleştir)
 TXTEXP            Yazıyı Vektör Kontura Patlat

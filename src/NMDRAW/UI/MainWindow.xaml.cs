@@ -35,11 +35,13 @@ namespace NMDRAW.UI
         private readonly SnapEngine _snapEngine = new SnapEngine();
         private readonly SkiaCanvasRenderer _renderer = new SkiaCanvasRenderer();
         private readonly DxfService _dxfService = new DxfService();
+        private readonly CanvasScreenshotService _screenshotService = new CanvasScreenshotService();
 
         private readonly SelectionTool _selectionTool = new SelectionTool();
         private EditorContext _editorContext;
         private IEditorTool _activeTool;
         private ArrayTool _activeArrayTool;
+        private NestingTool _activeNestingTool;
         private string _lastCommandAlias = "L";
 
         private bool _isPanning;
@@ -53,6 +55,7 @@ namespace NMDRAW.UI
         private bool _suppressPropertyEvents;
         private bool _suppressModeSync;
         private bool _suppressArrayBarEvents;
+        private bool _suppressNestingBarEvents;
         private bool _suppressMhaEvents;
         private bool _isRightPanelCollapsed;
         private bool _isApplyingInlinePropertyEdit;
@@ -879,6 +882,116 @@ namespace NMDRAW.UI
 
         #endregion
 
+        #region Modalsız Canlı En İyi Yerleştirme (Nesting — Kaç Adet Çıkar?) Çubuğu
+
+        private void AttachInteractiveNestingBar(NestingTool tool)
+        {
+            _activeNestingTool = tool;
+            SyncNestingBarFromTool();
+            NestingContextBar.Visibility = Visibility.Visible;
+        }
+
+        private void DetachInteractiveNestingBar()
+        {
+            _activeNestingTool = null;
+            NestingContextBar.Visibility = Visibility.Collapsed;
+        }
+
+        private void SyncNestingBarFromTool()
+        {
+            if (_activeNestingTool == null) return;
+            _suppressNestingBarEvents = true;
+
+            if (!TxtNestWidth.IsKeyboardFocused)
+                TxtNestWidth.Text = _activeNestingTool.SheetWidth.ToString("0.##", CultureInfo.InvariantCulture);
+            if (!TxtNestHeight.IsKeyboardFocused)
+                TxtNestHeight.Text = _activeNestingTool.SheetHeight.ToString("0.##", CultureInfo.InvariantCulture);
+            if (!TxtNestSpacing.IsKeyboardFocused)
+                TxtNestSpacing.Text = _activeNestingTool.PartSpacing.ToString("0.###", CultureInfo.InvariantCulture);
+            if (!TxtNestMargin.IsKeyboardFocused)
+                TxtNestMargin.Text = _activeNestingTool.EdgeMargin.ToString("0.##", CultureInfo.InvariantCulture);
+
+            ChkNestBorder.IsChecked = _activeNestingTool.CreateSheetBorder;
+            CmbNestRot.SelectedIndex = _activeNestingTool.RotationMode == NestRotationMode.AllAnglesInterlock ? 0
+                : _activeNestingTool.RotationMode == NestRotationMode.ZeroAnd180Only ? 1
+                : 2;
+
+            int count = _activeNestingTool.CurrentPreviewResult != null ? _activeNestingTool.CurrentPreviewResult.TotalCount : 0;
+            double util = _activeNestingTool.CurrentPreviewResult != null ? _activeNestingTool.CurrentPreviewResult.UtilizationPercent : 0.0;
+            LblNestSummary.Text = string.Format(CultureInfo.InvariantCulture, "{0} ADET (%{1:F1})", count, util);
+
+            _suppressNestingBarEvents = false;
+        }
+
+        private void NestingContextBar_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && _activeNestingTool != null)
+            {
+                _activeNestingTool.CommitNestingAndFinish();
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                HandleEscape();
+                e.Handled = true;
+            }
+        }
+
+        private void NestingInput_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressNestingBarEvents || _activeNestingTool == null) return;
+
+            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double w) && w >= 2.0)
+                _activeNestingTool.SheetWidth = Math.Min(100000.0, w);
+            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double h) && h >= 2.0)
+                _activeNestingTool.SheetHeight = Math.Min(100000.0, h);
+            if (CommandInputParser.TryParseDouble(TxtNestSpacing.Text, out double sp) && sp >= 0.0)
+                _activeNestingTool.PartSpacing = Math.Min(5000.0, sp);
+            if (CommandInputParser.TryParseDouble(TxtNestMargin.Text, out double mg) && mg >= 0.0)
+                _activeNestingTool.EdgeMargin = Math.Min(5000.0, mg);
+
+            _activeNestingTool.RecomputeNestingPreview();
+        }
+
+        private void NestingRot_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressNestingBarEvents || _activeNestingTool == null) return;
+            int idx = CmbNestRot.SelectedIndex;
+            _activeNestingTool.RotationMode = idx == 1 ? NestRotationMode.ZeroAnd180Only
+                : idx == 2 ? NestRotationMode.FixedZeroOnly
+                : NestRotationMode.AllAnglesInterlock;
+            _activeNestingTool.RecomputeNestingPreview();
+            CanvasHost.Focus();
+        }
+
+        private void NestingBorder_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressNestingBarEvents || _activeNestingTool == null) return;
+            _activeNestingTool.CreateSheetBorder = ChkNestBorder.IsChecked == true;
+            _activeNestingTool.RecomputeNestingPreview();
+            CanvasHost.Focus();
+        }
+
+        private void BtnNestPickArea_Click(object sender, RoutedEventArgs e)
+        {
+            _activeNestingTool?.BeginPickAreaFromCanvas();
+            CanvasHost.Focus();
+        }
+
+        private void BtnNestCommit_Click(object sender, RoutedEventArgs e)
+        {
+            _activeNestingTool?.CommitNestingAndFinish();
+            CanvasHost.Focus();
+        }
+
+        private void BtnNestCancel_Click(object sender, RoutedEventArgs e)
+        {
+            HandleEscape();
+        }
+
+        #endregion
+
         #region Komut Satırı, İmleç Üzerinde Komut Autocomplete & Tam Klavye Kısayolları
 
         private void ActivateTool(IEditorTool tool)
@@ -890,6 +1003,8 @@ namespace NMDRAW.UI
 
             if (_activeTool is ArrayTool && !(tool is ArrayTool))
                 DetachInteractiveArrayBar();
+            if (_activeTool is NestingTool && !(tool is NestingTool))
+                DetachInteractiveNestingBar();
 
             if (tool == null) tool = _selectionTool;
             _activeTool = tool;
@@ -928,9 +1043,11 @@ namespace NMDRAW.UI
             BtnTextExplode.BorderBrush = _activeTool is TextExplodeTool ? activeBorder : normalBorder;
             BtnOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
             BtnMhaHome.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
+            BtnNestHome.BorderBrush = _activeTool is NestingTool ? activeBorder : normalBorder;
 
             // Sekme 2: CNC & Kontur
             BtnMhaCnc.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
+            BtnCncNest.BorderBrush = _activeTool is NestingTool ? activeBorder : normalBorder;
             BtnCncOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
             BtnCncPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
             BtnCncExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
@@ -1124,6 +1241,27 @@ namespace NMDRAW.UI
                         OnParametersChangedFromTool = SyncMhaRibbonControlsFromTool,
                         OnEnsureLayerUiSynced = RefreshLayerCombosPreservingSelection
                     });
+                    break;
+
+                case "NEST":
+                case "NESTING":
+                case "DIZ":
+                case "DIZILIM":
+                    _lastCommandAlias = "NEST";
+                    ActivateTool(new NestingTool
+                    {
+                        OnAttachBar = AttachInteractiveNestingBar,
+                        OnDetachBar = DetachInteractiveNestingBar,
+                        OnStatsUpdated = SyncNestingBarFromTool
+                    });
+                    break;
+
+                case "PNG":
+                case "SS":
+                case "GORUNTU":
+                case "EKRANGORUNTUSU":
+                case "SCREENSHOT":
+                    CaptureAutoFitScreenshotDialog();
                     break;
 
                 case "X":
@@ -1352,6 +1490,7 @@ namespace NMDRAW.UI
                 if (e.Key == Key.Z) { PerformUndo(); e.Handled = true; return; }
                 if (e.Key == Key.Y) { PerformRedo(); e.Handled = true; return; }
                 if (e.Key == Key.S) { SaveQuickOrAs(forceSaveAs: shift); e.Handled = true; return; }
+                if (e.Key == Key.P) { CaptureAutoFitScreenshotDialog(); e.Handled = true; return; }
                 if (e.Key == Key.O) { OpenDxfDialog(); e.Handled = true; return; }
                 if (e.Key == Key.N) { NewDrawing(); e.Handled = true; return; }
                 if (e.Key == Key.A) { SelectAllEntities(); e.Handled = true; return; }
@@ -1752,6 +1891,8 @@ namespace NMDRAW.UI
         private void BtnTextExplode_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("TXTEXP");
         private void BtnOverkill_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("OVERKILL");
         private void BtnContourCheck_Click(object sender, RoutedEventArgs e) => RunContourCheck();
+        private void BtnNest_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("NEST");
+        private void BtnScreenshot_Click(object sender, RoutedEventArgs e) => CaptureAutoFitScreenshotDialog();
 
         private void TxtMhaLenHome_TextChanged(object sender, TextChangedEventArgs e)
         {
@@ -2083,6 +2224,66 @@ namespace NMDRAW.UI
             {
                 MessageBox.Show(this, "DXF kaydetme hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
                 return false;
+            }
+        }
+
+        private void CaptureAutoFitScreenshotDialog()
+        {
+            CommitPendingLiveTextEdit();
+            if (_document.Entities.Count == 0)
+            {
+                CommandLine.AppendLog("Ekran görüntüsü alınacak çizim nesnesi yok.");
+                MessageBox.Show(
+                    this,
+                    "Çizim alanında henüz nesne bulunmuyor.",
+                    "NMDRAW — Ekran Görüntüsü",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            string defaultBase = !string.IsNullOrWhiteSpace(_document.CurrentFilePath)
+                ? Path.GetFileNameWithoutExtension(_document.CurrentFilePath)
+                : "nmdraw_cizim";
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Tam Ekrana Sığdırılmış 4K Yüksek Çözünürlüklü Ekran Görüntüsü Kaydet (3840x2160)",
+                Filter = "Yüksek Çözünürlüklü PNG (*.png)|*.png|JPEG Görüntü (*.jpg)|*.jpg",
+                DefaultExt = ".png",
+                FileName = defaultBase + "_4K.png"
+            };
+
+            if (dlg.ShowDialog(this) != true)
+            {
+                CanvasHost.Focus();
+                return;
+            }
+
+            try
+            {
+                BoundingBox2D ext = _screenshotService.ExportAutoFitHighResImage(
+                    dlg.FileName,
+                    _document,
+                    CanvasScreenshotService.Default4KWidth,
+                    CanvasScreenshotService.Default4KHeight,
+                    showGrid: _renderer.ShowGrid,
+                    copyToClipboard: true);
+
+                CommandLine.AppendLog(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "4K Ekran Görüntüsü kaydedildi ve Panoya (Ctrl+V) kopyalandı: {0} (3840x2160 px | Sığdırılan Alan: {1:0.##} x {2:0.##} mm)",
+                    Path.GetFileName(dlg.FileName),
+                    ext.Width,
+                    ext.Height));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Ekran görüntüsü kaydetme hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                CanvasHost.Focus();
             }
         }
 

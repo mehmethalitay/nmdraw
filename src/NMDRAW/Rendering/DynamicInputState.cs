@@ -58,6 +58,8 @@ namespace NMDRAW.Rendering
             new CommandCatalogEntry("MA",       "MATCHPROP",   "Özellik Eşleştir (Fırça)"),
             new CommandCatalogEntry("BR",       "BREAK",       "Noktadan Böl / Tel Girişi"),
             new CommandCatalogEntry("MHA",      "MHATRIM",     "Köprü / Kanal Kesici (0.001 mm)"),
+            new CommandCatalogEntry("NEST",     "DIZILIM",     "En İyi Yerleştirme / Kaç Adet Çıkar"),
+            new CommandCatalogEntry("PNG",      "GORUNTU",     "Tam Sığdırılmış 4K Ekran Görüntüsü"),
             new CommandCatalogEntry("X",        "EXPLODE",     "Birleşik Nesneyi Patlat"),
             new CommandCatalogEntry("PE",       "PEDIT",       "Çizgi ve Yayları Birleştir"),
             new CommandCatalogEntry("TXTEXP",   "TEXTEXPLODE", "Yazıyı Vektör Kontura Patlat"),

@@ -36,6 +36,8 @@ Bu dosya **Google Antigravity IDE** tarafından her cihazda otomatik olarak yük
    - **`MHA` (`MhaGeometrySlicer.cs`, `MhaTrimmerTool.cs`):** `"MHAY_KESIM"` katmanında (Kırmızı / ACI 1) `0.001 mm` kanal açar; kesici köprü çizgilerinin boşlukta kalan uçları kontur temas noktalarından **otomatik traşlanıp kısaltılır** (boşluğa taşan uç bırakılmaz).
    - **`Trim` (`TrimTool.cs`):** Tek tıklama, sürükleme (*Fence*) ve dikdörtgen kutu seçiminde kesişen alt parçaların yanı sıra iç kesişimi kalmamış tekil çizgileri ve `Polyline` kenarlarını da eksiksiz budar/siler.
    - **`DxfImportSanitizer.cs`:** Harici DXF dosyalarındaki `Ellipse` (G1 teğet Biarc `Bulge`, sapma `< 0.005 mm`), `Spline` (`0.01 mm` adaptif), iç içe `Insert/Block`, `MText`, `Polyline2D/3D` ve `Solid/Trace` nesnelerini `Z = 0` düzleminde kayıpsız içeri alır.
+   - **`NEST` (`NestingEngine.cs`, `NestingTool.cs`):** Seçilen şeklin gerçek katı siluetini `Clipper2` ile çıkarır; söve/kartonpiyer gibi içbükey profilleri `0° + 180°` (ve `90° + 270°`) karşılıklı iç içe kenetleyerek ve kalan kenar boşluklarını doldurarak belirtilen plaka/çerçeve alanında çıkabilecek maksimum parça adedini canlı önizlemeyle hesaplayıp yerleştirir.
+   - **4K Otomatik Sığdırmalı Ekran Görüntüsü (`CanvasScreenshotService.cs`):** Kullanıcının canlı kamera zoom/pan konumunu bozmadan tüm görünür çizimi `3840 × 2160` (4K) çerçeveye otomatik sığdırır, imleç/HUD/seçim parlaması olmadan `.png`/`.jpg` kaydeder ve Windows panosuna (`Ctrl+V`) kopyalar (`Ctrl+P` / `PNG`).
 
 ## 4. Derleme Komutu (Her Cihazda Tek Komut)
 Projeyi derlemek ve hem `Debug` hem `Release` EXE çıktılarını (arka planda uygulama açık olsa bile kilitlenmeden) güncellemek için:

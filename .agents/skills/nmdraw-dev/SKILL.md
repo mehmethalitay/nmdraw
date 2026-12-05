@@ -21,8 +21,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 ## 2. Proje Klasör Yapısı
 - `src/NMDRAW/Assets/` — Uygulama ikonu (`nmdraw.ico`) ve üst şerit logosu (`nmdraw_logo.png`).
 - `src/NMDRAW/Core/` — `CadDocument`, `CadLayer`, `CadColor`, `UndoRedoManager` ve tüm `CadEntity` sınıfları (`CadLine`, `CadPolyline`, `CadCircle`, `CadArc`, `CadText`, `CadDimension`).
-- `src/NMDRAW/Geometry/` — `IntersectionSolver`, `MhaGeometrySlicer`, `ClipperOffsetService`, `PeditJoinService`, `OverkillEngine`, `TextExplodeService`, `ContourValidator`, `GripManager`, `SnapEngine`, `TrackingEngine`.
-- `src/NMDRAW/IO/` — `DxfService` (DXF R2007 AC1021 kayıt/okuma) ve `DxfImportSanitizer` (Elips, Spline, Blok, MText, Z=0 temizleyici).
+- `src/NMDRAW/Geometry/` — `IntersectionSolver`, `MhaGeometrySlicer`, `NestingEngine`, `ClipperOffsetService`, `PeditJoinService`, `OverkillEngine`, `TextExplodeService`, `ContourValidator`, `GripManager`, `SnapEngine`, `TrackingEngine`.
+- `src/NMDRAW/IO/` — `DxfService` (DXF R2007 AC1021 kayıt/okuma), `DxfImportSanitizer` (Elips, Spline, Blok, MText, Z=0 temizleyici) ve `CanvasScreenshotService` (4K Auto-Fit ekran görüntüsü).
 - `src/NMDRAW/Rendering/` — `ViewportCamera` (64-bit mikro-zoom), `SkiaCanvasRenderer` (60 FPS Skia çizimi & AutoCAD 2026 kısa imleç), `DynamicInputState` (imleç üstü komut & ölçü HUD).
-- `src/NMDRAW/Tools/` — Seçim (`SelectionTool`), Çizim (`Line`, `Polyline`, `Rectangle`, `Circle`, `Arc`, `Text`, `Dimension`) ve Düzenleme (`Move`, `Copy`, `Rotate`, `Mirror`, `Scale`, `Offset`, `Trim`, `Extend`, `Fillet`, `Array`, `MhaTrimmer`, `BreakAtPoint`, `MatchProperties`, `Explode`, `PeditJoin`, `TextExplode`, `Overkill`, `TextEdit`) araçları.
+- `src/NMDRAW/Tools/` — Seçim (`SelectionTool`), Çizim (`Line`, `Polyline`, `Rectangle`, `Circle`, `Arc`, `Text`, `Dimension`) ve Düzenleme (`Move`, `Copy`, `Rotate`, `Mirror`, `Scale`, `Offset`, `Trim`, `Extend`, `Fillet`, `Array`, `Nesting`, `MhaTrimmer`, `BreakAtPoint`, `MatchProperties`, `Explode`, `PeditJoin`, `TextExplode`, `Overkill`, `TextEdit`) araçları.
 - `src/NMDRAW/UI/` — `MainWindow.xaml` (3 sekmeli Ribbon + Sağ Özellikler Paneli), `CommandLineBox` (genişletilebilir komut paneli), `StatusBarControl`, `ShortcutHelpDialog`.
