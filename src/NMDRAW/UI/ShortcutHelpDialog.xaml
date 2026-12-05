@@ -1,0 +1,109 @@
+<Window x:Class="NMDRAW.UI.ShortcutHelpDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NMDRAW — Hızlı Kısayol ve Komut Rehberi (F1)"
+        Icon="/NMDRAW;component/Assets/nmdraw.ico"
+        Width="740"
+        Height="530"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="#1E1E1E"
+        KeyDown="Window_KeyDown">
+    <Border Padding="16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+                <Image Source="/NMDRAW;component/Assets/nmdraw_logo.png"
+                       Width="26"
+                       Height="26"
+                       Margin="0,0,10,0"
+                       VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                <TextBlock Text="NMDRAW — KLAVYE KISAYOLLARI VE KOMUT KODLARI"
+                           Foreground="#33CCFF"
+                           FontWeight="Bold"
+                           FontSize="14"
+                           VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <UniformGrid Columns="2">
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="DOSYA &amp; PANO KISAYOLLARI" Foreground="#4ADE80" FontWeight="Bold" FontSize="12" Margin="0,0,0,6"/>
+                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">Ctrl + N          Yeni Çizim
+Ctrl + O          DXF Dosyası Aç
+Ctrl + S          Hızlı Kaydet (DXF R2007)
+Ctrl + Shift + S  Farklı Kaydet (DXF R2007)
+Ctrl + Z / Y      Geri Al / İleri Al
+Ctrl + C          Panoya Kopyala
+Ctrl + Shift + C  Baz Noktalı Kopyala (OSNAP)
+Ctrl + X          Kes (Pano + Sil)
+Ctrl + V          Canlı Önizlemeyle Yapıştır
+Ctrl + Shift + V  Orijinal Koordinata Yapıştır
+Ctrl + A          Tümünü Seç
+Delete            Seçili Nesneleri Sil
+ESC               Komutu / Seçimi İptal Et
+Space / Enter     Onayla / Son Komutu Tekrarla</TextBlock>
+
+                        <TextBlock Text="YARDIMCILAR &amp; HİZALAMA" Foreground="#FACC15" FontWeight="Bold" FontSize="12" Margin="0,12,0,6"/>
+                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">F3                Object Snap (End/Mid/Cen/Int)
+F7                Dinamik 10'luk Grid (0.001 mm)
+F8                Ortho Modu (Yatay/Dikey Kilit)
+F9                Grid Snap (Izgara Yakalama)
+F10               Polar Tracking (45° Işın)
+F11               Object Snap Tracking
+F12               Dynamic Input (İmleç HUD)
+Alt (Basılı)      Anlık Paralel Boşluk Ölçer
+Shift + Space     Çakışan Nesne Geçişi
+MMB Çift Tık      Tümünü Sığdır (Zoom Extents)</TextBlock>
+                    </StackPanel>
+
+                    <StackPanel Margin="12,0,0,0">
+                        <TextBlock Text="ÇİZİM &amp; ÖLÇÜ KOMUTLARI" Foreground="#38BDF8" FontWeight="Bold" FontSize="12" Margin="0,0,0,6"/>
+                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">L                 Line (Çizgi)
+PL                Polyline (C: Kapalı Kontur)
+REC               Rectang (Dikdörtgen Çiz)
+C                 Circle (Çember — D: Çap)
+A                 Arc (3 Nokta / C: Merkez Yay)
+T                 Text (Zengin Yazı Ekle)
+ED / Çift Tık     DDEDIT (Yazıyı Canlı Düzenle)
+DLI               Linear Dimension (Ölçü)</TextBlock>
+
+                        <TextBlock Text="DÜZENLEME &amp; CNC KOMUTLARI" Foreground="#F87171" FontWeight="Bold" FontSize="12" Margin="0,12,0,6"/>
+                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">M                 Move (Taşı)
+CO / CP           Copy (Çoklu Kopyala)
+RO                Rotate (Döndür)
+MI                Mirror (Aynala)
+SC                Scale (Ölçekle — R: Referans)
+O                 Offset (Clipper2 Kontur Ötele)
+TR                Quick Trim (Sürükle-Buda / Shift:Uz)
+EX                Quick Extend (Uzat / Shift:Buda)
+F                 Fillet (R=0 Köşe / R&gt;0 Yay)
+AR                Canlı Etkileşimli Array
+MA                Match Properties (Özellik Kopyala)
+BR                Break at Point (Noktadan Böl)
+MHA               Köprü / Kanal Kesici (0.001 mm)
+X                 Explode (Patlat)
+PE                Pedit Join (G02/G03 Birleştir)
+TXTEXP            Yazıyı Vektör Kontura Patlat
+OVERKILL          Çakışan / Kolineer Çizgi Temizle</TextBlock>
+                    </StackPanel>
+                </UniformGrid>
+            </ScrollViewer>
+
+            <Button Grid.Row="2"
+                    Content="Kapat (ESC)"
+                    Style="{StaticResource CadToolButtonStyle}"
+                    HorizontalAlignment="Right"
+                    HorizontalContentAlignment="Center"
+                    Width="110"
+                    Margin="0,10,0,0"
+                    Click="BtnClose_Click"/>
+        </Grid>
+    </Border>
+</Window>

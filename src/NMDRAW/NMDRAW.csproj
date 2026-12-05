@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>8.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>NMDRAW</RootNamespace>
+    <AssemblyName>NMDRAW</AssemblyName>
+    <Product>NMDRAW</Product>
+    <AssemblyTitle>NMDRAW — Strafor CNC 2D CAD</AssemblyTitle>
+    <Description>NMDRAW — Strafor CNC Kesim Makineleri İçin 2D CAD (DXF R2007 / SheetCAM / Mach3)</Description>
+    <Company>NMDRAW</Company>
+    <Version>1.0.0</Version>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Platforms>AnyCPU;x64;x86</Platforms>
+    <ApplicationIcon>Assets\nmdraw.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\nmdraw.ico" />
+    <Resource Include="Assets\nmdraw_logo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" Version="2.88.8" />
+    <PackageReference Include="SkiaSharp.Views.WPF" Version="2.88.8" />
+    <PackageReference Include="netDxf" Version="3.0.1" />
+    <PackageReference Include="Clipper2" Version="1.4.0" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,758 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using NMDRAW.Core;
+using NMDRAW.Core.Entities;
+using NMDRAW.Geometry;
+using NMDRAW.Tools;
+using SkiaSharp;
+
+namespace NMDRAW.Rendering
+{
+    public class SkiaCanvasRenderer
+    {
+        public static readonly SKColor BackgroundColor = new SKColor(0x12, 0x12, 0x12);
+
+        private static readonly SKPathEffect DashEffect = SKPathEffect.CreateDash(new[] { 8f, 4f }, 0f);
+        private static readonly SKPathEffect CenterEffect = SKPathEffect.CreateDash(new[] { 12f, 4f, 3f, 4f }, 0f);
+        private static readonly SKPathEffect DotEffect = SKPathEffect.CreateDash(new[] { 2f, 4f }, 0f);
+
+        private readonly SKPaint _minorGridPaint = new SKPaint
+        {
+            Color = new SKColor(0x1D, 0x1F, 0x24),
+            StrokeWidth = 1f,
+            Style = SKPaintStyle.Stroke,
+            IsAntialias = false
+        };
+
+        private readonly SKPaint _majorGridPaint = new SKPaint
+        {
+            Color = new SKColor(0x2B, 0x2F, 0x37),
+            StrokeWidth = 1f,
+            Style = SKPaintStyle.Stroke,
+            IsAntialias = false
+        };
+
+        private readonly SKPaint _axisXPaint = new SKPaint
+        {
+            Color = new SKColor(0x88, 0x2E, 0x2E),
+            StrokeWidth = 1.4f,
+            Style = SKPaintStyle.Stroke,
+            IsAntialias = false
+        };
+
+        private readonly SKPaint _axisYPaint = new SKPaint
+        {
+            Color = new SKColor(0x2E, 0x7D, 0x47),
+            StrokeWidth = 1.4f,
+            Style = SKPaintStyle.Stroke,
+            IsAntialias = false
+        };
+
+        // Sabit ekran pikseli ana çizgi kalemi (1.5f px — 0.001 mm zoomda kalınlaşmaz)
+        private readonly SKPaint _entityPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.5f,
+            StrokeCap = SKStrokeCap.Round,
+            StrokeJoin = SKStrokeJoin.Round,
+            IsAntialias = true
+        };
+
+        // Sabit ekran pikselli Seçim Işıması (Selection Glow: #5500A8FF, 5.0f px)
+        private readonly SKPaint _selectionGlowPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 5.0f,
+            Color = new SKColor(0x00, 0xA8, 0xFF, 0x55),
+            StrokeCap = SKStrokeCap.Round,
+            StrokeJoin = SKStrokeJoin.Round,
+            IsAntialias = true
+        };
+
+        // Sabit ekran pikselli keskin seçili nesne çizgisi (#33CCFF, 2.0f px)
+        private readonly SKPaint _selectionCorePaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 2.0f,
+            Color = new SKColor(0x33, 0xCC, 0xFF),
+            StrokeCap = SKStrokeCap.Round,
+            StrokeJoin = SKStrokeJoin.Round,
+            IsAntialias = true
+        };
+
+        // 7x7 px mavi kare tutamaç (Grip) ve #FF4500 turuncu/kırmızı hover/aktif tutamaç
+        private readonly SKPaint _gripNormalFill = new SKPaint
+        {
+            Style = SKPaintStyle.Fill,
+            Color = new SKColor(0x00, 0x78, 0xD7),
+            IsAntialias = false
+        };
+
+        private readonly SKPaint _gripHotFill = new SKPaint
+        {
+            Style = SKPaintStyle.Fill,
+            Color = new SKColor(0xFF, 0x45, 0x00),
+            IsAntialias = false
+        };
+
+        private readonly SKPaint _gripBorderPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1f,
+            Color = new SKColor(0xE5, 0xE7, 0xEB),
+            IsAntialias = false
+        };
+
+        // AutoCAD CURSORSIZE = 100 tam ekran Crosshair kalemi (1.0f px, #C8C8C8)
+        private readonly SKPaint _crosshairPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.0f,
+            Color = new SKColor(0xC8, 0xC8, 0xC8),
+            IsAntialias = false
+        };
+
+        private readonly SKPaint _ucsTextPaint = new SKPaint
+        {
+            Color = new SKColor(0x9C, 0xA3, 0xAF),
+            TextSize = 11f,
+            IsAntialias = true,
+            Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold)
+        };
+
+        private readonly SKPaint _openEndpointCirclePaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 2.2f,
+            Color = new SKColor(0xFF, 0x3B, 0x30),
+            IsAntialias = true
+        };
+
+        private readonly SKPaint _openEndpointFillPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Fill,
+            Color = new SKColor(0xFF, 0x3B, 0x30, 0x32),
+            IsAntialias = true
+        };
+
+        private readonly SnapOverlayRenderer _snapOverlay = new SnapOverlayRenderer();
+
+        public bool ShowGrid { get; set; } = true;
+        public List<Point2D> OpenContourMarkers { get; } = new List<Point2D>();
+        public DynamicInputState DynamicInput { get; } = new DynamicInputState();
+        public TrackingEngine Tracking { get; } = new TrackingEngine();
+        public QuickMeasureService QuickMeasure { get; } = new QuickMeasureService();
+
+        public void Render(
+            SKCanvas canvas,
+            float width,
+            float height,
+            ViewportCamera camera,
+            CadDocument document,
+            IEditorTool activeTool,
+            SnapResult? currentSnap,
+            SKPoint? cursorScreen,
+            Point2D cursorWorldForHud,
+            bool showPickbox,
+            IReadOnlyList<GripHandle> grips = null,
+            GripHandle? hoveredOrActiveGrip = null,
+            QuickMeasureResult? quickMeasureResult = null)
+        {
+            canvas.Clear(BackgroundColor);
+            camera.UpdateViewportSize(width, height);
+
+            if (ShowGrid)
+            {
+                DrawDecadeGridAndAxes(canvas, width, height, camera);
+            }
+            else
+            {
+                DrawOriginMarkerOnly(canvas, width, height, camera);
+            }
+
+            if (document != null)
+            {
+                DrawEntities(canvas, camera, document);
+            }
+
+            if (OpenContourMarkers.Count > 0)
+            {
+                DrawOpenContourMarkers(canvas, camera);
+            }
+
+            activeTool?.RenderPreview(canvas, camera);
+
+            Tracking.Render(canvas, camera);
+            QuickMeasure.Render(canvas, camera, quickMeasureResult);
+
+            if (grips != null && grips.Count > 0)
+            {
+                DrawGrips(canvas, camera, grips, hoveredOrActiveGrip);
+            }
+
+            _snapOverlay.Render(canvas, camera, currentSnap);
+
+            DrawUcsCornerIcon(canvas, height);
+
+            if (cursorScreen.HasValue)
+            {
+                DrawCrosshair(canvas, width, height, cursorScreen.Value, showPickbox);
+                DynamicInput.Render(
+                    canvas,
+                    width,
+                    height,
+                    cursorScreen.Value,
+                    cursorWorldForHud,
+                    activeTool?.GetDynamicBasePoint(),
+                    activeTool?.Name ?? "SELECT");
+            }
+        }
+
+        private void DrawDecadeGridAndAxes(SKCanvas canvas, float width, float height, ViewportCamera camera)
+        {
+            double step = camera.GetDecadeGridStep();
+            Point2D topLeft = camera.ScreenToWorld(0.0, 0.0);
+            Point2D bottomRight = camera.ScreenToWorld(width, height);
+
+            double minX = Math.Min(topLeft.X, bottomRight.X);
+            double maxX = Math.Max(topLeft.X, bottomRight.X);
+            double minY = Math.Min(topLeft.Y, bottomRight.Y);
+            double maxY = Math.Max(topLeft.Y, bottomRight.Y);
+
+            long startIdxX = (long)Math.Floor(minX / step);
+            long endIdxX = (long)Math.Ceiling(maxX / step);
+            long startIdxY = (long)Math.Floor(minY / step);
+            long endIdxY = (long)Math.Ceiling(maxY / step);
+
+            if (endIdxX - startIdxX <= 500)
+            {
+                for (long ix = startIdxX; ix <= endIdxX; ix++)
+                {
+                    if (ix == 0) continue;
+                    double wx = ix * step;
+                    camera.WorldToScreenDouble(wx, 0.0, out double sx, out _);
+                    if (sx < -2.0 || sx > width + 2.0) continue;
+                    var paint = (ix % 10 == 0) ? _majorGridPaint : _minorGridPaint;
+                    canvas.DrawLine((float)sx, 0f, (float)sx, height, paint);
+                }
+            }
+
+            if (endIdxY - startIdxY <= 500)
+            {
+                for (long iy = startIdxY; iy <= endIdxY; iy++)
+                {
+                    if (iy == 0) continue;
+                    double wy = iy * step;
+                    camera.WorldToScreenDouble(0.0, wy, out _, out double sy);
+                    if (sy < -2.0 || sy > height + 2.0) continue;
+                    var paint = (iy % 10 == 0) ? _majorGridPaint : _minorGridPaint;
+                    canvas.DrawLine(0f, (float)sy, width, (float)sy, paint);
+                }
+            }
+
+            // Dünya eksenleri (X=0, Y=0)
+            camera.WorldToScreenDouble(0.0, 0.0, out double ox, out double oy);
+            if (oy >= -2.0 && oy <= height + 2.0)
+                canvas.DrawLine(0f, (float)oy, width, (float)oy, _axisXPaint);
+            if (ox >= -2.0 && ox <= width + 2.0)
+                canvas.DrawLine((float)ox, 0f, (float)ox, height, _axisYPaint);
+        }
+
+        private void DrawOriginMarkerOnly(SKCanvas canvas, float width, float height, ViewportCamera camera)
+        {
+            camera.WorldToScreenDouble(0.0, 0.0, out double ox, out double oy);
+            if (ox >= -20.0 && ox <= width + 20.0 && oy >= -20.0 && oy <= height + 20.0)
+            {
+                canvas.DrawLine((float)ox - 12f, (float)oy, (float)ox + 12f, (float)oy, _axisXPaint);
+                canvas.DrawLine((float)ox, (float)oy - 12f, (float)ox, (float)oy + 12f, _axisYPaint);
+            }
+        }
+
+        private void DrawOpenContourMarkers(SKCanvas canvas, ViewportCamera camera)
+        {
+            for (int i = 0; i < OpenContourMarkers.Count; i++)
+            {
+                camera.WorldToScreenDouble(OpenContourMarkers[i].X, OpenContourMarkers[i].Y, out double sx, out double sy);
+                if (sx < -30 || sx > camera.ViewportWidth + 30 || sy < -30 || sy > camera.ViewportHeight + 30)
+                    continue;
+                var sp = new SKPoint((float)sx, (float)sy);
+                canvas.DrawCircle(sp, 11f, _openEndpointFillPaint);
+                canvas.DrawCircle(sp, 11f, _openEndpointCirclePaint);
+                canvas.DrawCircle(sp, 2.2f, _openEndpointCirclePaint);
+            }
+        }
+
+        private void DrawEntities(SKCanvas canvas, ViewportCamera camera, CadDocument document)
+        {
+            var entities = document.Entities;
+            for (int i = 0; i < entities.Count; i++)
+            {
+                var entity = entities[i];
+                if (entity.IsSelected)
+                {
+                    // Önce sabit 5.0 px yarı saydam #5500A8FF ışıma, üstüne 2.0 px #33CCFF keskin çizgi
+                    _selectionCorePaint.PathEffect = GetLineTypeEffect(entity.LineType);
+                    DrawSingleEntity(canvas, camera, entity, _selectionGlowPaint);
+                    DrawSingleEntity(canvas, camera, entity, _selectionCorePaint);
+                    _selectionCorePaint.PathEffect = null;
+                }
+                else
+                {
+                    CadColor resolved = document.ResolveEntityColor(entity);
+                    _entityPaint.Color = new SKColor(resolved.R, resolved.G, resolved.B);
+                    _entityPaint.PathEffect = GetLineTypeEffect(entity.LineType);
+                    DrawSingleEntity(canvas, camera, entity, _entityPaint);
+                    _entityPaint.PathEffect = null;
+                }
+            }
+        }
+
+        private static SKPathEffect GetLineTypeEffect(string lineType)
+        {
+            if (string.IsNullOrEmpty(lineType) || string.Equals(lineType, "Continuous", StringComparison.OrdinalIgnoreCase))
+                return null;
+            if (string.Equals(lineType, "Dashed", StringComparison.OrdinalIgnoreCase))
+                return DashEffect;
+            if (string.Equals(lineType, "Center", StringComparison.OrdinalIgnoreCase))
+                return CenterEffect;
+            if (string.Equals(lineType, "Dot", StringComparison.OrdinalIgnoreCase))
+                return DotEffect;
+            return null;
+        }
+
+        public static void DrawSingleEntity(SKCanvas canvas, ViewportCamera camera, CadEntity entity, SKPaint paint)
+        {
+            switch (entity)
+            {
+                case CadLine line:
+                {
+                    DrawClippedWorldSegment(canvas, camera, line.Start, line.End, paint);
+                    break;
+                }
+
+                case CadPolyline poly:
+                {
+                    int segs = poly.SegmentCount;
+                    if (segs == 0) break;
+
+                    // Mikro-zoom'da 32-bit float taşmasını önlemek için segment bazlı 64-bit double kırpma uygula
+                    for (int s = 0; s < segs; s++)
+                    {
+                        poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
+                        if (GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
+                        {
+                            DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint);
+                        }
+                        else
+                        {
+                            DrawClippedWorldSegment(canvas, camera, p1, p2, paint);
+                        }
+                    }
+                    break;
+                }
+
+                case CadCircle circle:
+                {
+                    DrawWorldArc(canvas, camera, circle.Center, circle.Radius, 0.0, 360.0, paint, forceFullCircle: true);
+                    break;
+                }
+
+                case CadArc arc:
+                {
+                    DrawWorldArc(canvas, camera, arc.Center, arc.Radius, arc.StartAngle, arc.EndAngle, paint);
+                    break;
+                }
+
+                case CadText text:
+                {
+                    DrawTextEntity(canvas, camera, text, paint.Color);
+                    break;
+                }
+
+                case CadDimension dim:
+                {
+                    DrawDimensionEntity(canvas, camera, dim, paint);
+                    break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Liang-Barsky 64-bit double ekran uzayı kırpması:
+        /// 0.001 mm mikro-zoom seviyelerinde ±50.000.000 px koordinatların float32 titremesini %100 engeller.
+        /// </summary>
+        public static void DrawClippedWorldSegment(
+            SKCanvas canvas,
+            ViewportCamera camera,
+            Point2D w1,
+            Point2D w2,
+            SKPaint paint)
+        {
+            camera.WorldToScreenDouble(w1.X, w1.Y, out double x0, out double y0);
+            camera.WorldToScreenDouble(w2.X, w2.Y, out double x1, out double y1);
+
+            const double margin = 2048.0;
+            double minX = -margin;
+            double maxX = camera.ViewportWidth + margin;
+            double minY = -margin;
+            double maxY = camera.ViewportHeight + margin;
+
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double t0 = 0.0;
+            double t1 = 1.0;
+
+            if (!ClipTest(-dx, x0 - minX, ref t0, ref t1)) return;
+            if (!ClipTest(dx, maxX - x0, ref t0, ref t1)) return;
+            if (!ClipTest(-dy, y0 - minY, ref t0, ref t1)) return;
+            if (!ClipTest(dy, maxY - y0, ref t0, ref t1)) return;
+
+            double cx0 = x0 + t0 * dx;
+            double cy0 = y0 + t0 * dy;
+            double cx1 = x0 + t1 * dx;
+            double cy1 = y0 + t1 * dy;
+
+            canvas.DrawLine((float)cx0, (float)cy0, (float)cx1, (float)cy1, paint);
+        }
+
+        private static bool ClipTest(double p, double q, ref double t0, ref double t1)
+        {
+            if (Math.Abs(p) < 1e-12)
+                return q >= 0.0;
+
+            double r = q / p;
+            if (p < 0.0)
+            {
+                if (r > t1) return false;
+                if (r > t0) t0 = r;
+            }
+            else
+            {
+                if (r < t0) return false;
+                if (r < t1) t1 = r;
+            }
+            return true;
+        }
+
+        public static void DrawWorldArc(
+            SKCanvas canvas,
+            ViewportCamera camera,
+            Point2D center,
+            double radius,
+            double startAngleWorldCCW,
+            double endAngleWorldCCW,
+            SKPaint paint,
+            bool forceFullCircle = false)
+        {
+            double srDouble = radius * camera.ZoomScale;
+            if (srDouble < 0.35) return;
+
+            camera.WorldToScreenDouble(center.X, center.Y, out double scx, out double scy);
+
+            // Görünüm penceresi çemberin tamamen dışındaysa veya tamamen boş içindeyse erken çık
+            double nearestX = Math.Max(0.0, Math.Min(scx, camera.ViewportWidth));
+            double nearestY = Math.Max(0.0, Math.Min(scy, camera.ViewportHeight));
+            double minDistToViewport = Math.Sqrt((scx - nearestX) * (scx - nearestX) + (scy - nearestY) * (scy - nearestY));
+            if (minDistToViewport > srDouble + 20.0)
+                return;
+
+            double dCorner1 = Math.Sqrt(scx * scx + scy * scy);
+            double dCorner2 = Math.Sqrt((scx - camera.ViewportWidth) * (scx - camera.ViewportWidth) + scy * scy);
+            double dCorner3 = Math.Sqrt(scx * scx + (scy - camera.ViewportHeight) * (scy - camera.ViewportHeight));
+            double dCorner4 = Math.Sqrt((scx - camera.ViewportWidth) * (scx - camera.ViewportWidth) + (scy - camera.ViewportHeight) * (scy - camera.ViewportHeight));
+            double maxDistToViewport = Math.Max(Math.Max(dCorner1, dCorner2), Math.Max(dCorner3, dCorner4));
+            if (maxDistToViewport < srDouble - 20.0)
+                return;
+
+            double sweep = forceFullCircle ? 360.0 : GeometryMath.GetSweepDegreesCCW(startAngleWorldCCW, endAngleWorldCCW);
+
+            // Normal zoom seviyelerinde doğrudan donanım hızlandırmalı SKCanvas.DrawCircle / DrawArc kullan
+            if (srDouble <= 16000.0)
+            {
+                float fx = (float)scx;
+                float fy = (float)scy;
+                float fr = (float)srDouble;
+
+                if (forceFullCircle || sweep >= 359.999)
+                {
+                    canvas.DrawCircle(fx, fy, fr, paint);
+                }
+                else
+                {
+                    var oval = new SKRect(fx - fr, fy - fr, fx + fr, fy + fr);
+                    canvas.DrawArc(oval, (float)(-startAngleWorldCCW), (float)(-sweep), false, paint);
+                }
+                return;
+            }
+
+            // Ekstrem mikro-zoom (sr > 16.000 px): float32 rasterizer taşmasını önlemek için
+            // yalnızca görünür penceredeki açı aralığını 64-bit double ile örnekleyerek çiz
+            Point2D wTL = camera.ScreenToWorld(-60.0, -60.0);
+            Point2D wBR = camera.ScreenToWorld(camera.ViewportWidth + 60.0, camera.ViewportHeight + 60.0);
+            Point2D wTR = new Point2D(wBR.X, wTL.Y);
+            Point2D wBL = new Point2D(wTL.X, wBR.Y);
+
+            double a1 = center.AngleToDegrees(wTL);
+            double a2 = center.AngleToDegrees(wTR);
+            double a3 = center.AngleToDegrees(wBR);
+            double a4 = center.AngleToDegrees(wBL);
+            Point2D viewCenterWorld = camera.ScreenToWorld(camera.ViewportWidth * 0.5, camera.ViewportHeight * 0.5);
+            double baseAng = center.AngleToDegrees(viewCenterWorld);
+
+            double maxHalfSpan = 0.0;
+            foreach (double ca in new[] { a1, a2, a3, a4 })
+            {
+                double diff = Math.Abs(((ca - baseAng + 540.0) % 360.0) - 180.0);
+                if (diff > maxHalfSpan) maxHalfSpan = diff;
+            }
+            maxHalfSpan = Math.Min(180.0, maxHalfSpan + 2.0);
+
+            const int steps = 96;
+            double visStart = baseAng - maxHalfSpan;
+            double visSpan = maxHalfSpan * 2.0;
+
+            Point2D? prevPt = null;
+            for (int i = 0; i <= steps; i++)
+            {
+                double ang = visStart + visSpan * i / steps;
+                bool insideArc = forceFullCircle || sweep >= 359.999 || GeometryMath.IsAngleInSweepCCW(ang, startAngleWorldCCW, endAngleWorldCCW, 1e-5);
+                if (!insideArc)
+                {
+                    prevPt = null;
+                    continue;
+                }
+
+                Point2D curPt = Point2D.Polar(center, radius, ang);
+                if (prevPt.HasValue)
+                {
+                    DrawClippedWorldSegment(canvas, camera, prevPt.Value, curPt, paint);
+                }
+                prevPt = curPt;
+            }
+        }
+
+        public static void DrawDimensionEntity(SKCanvas canvas, ViewportCamera camera, CadDimension dim, SKPaint strokePaint)
+        {
+            dim.ComputeGeometry(
+                out Point2D ext1Start,
+                out Point2D ext1End,
+                out Point2D ext2Start,
+                out Point2D ext2End,
+                out Point2D dimLineA,
+                out Point2D dimLineB,
+                out Point2D textCenter);
+
+            using (var linePaint = new SKPaint
+            {
+                Style = SKPaintStyle.Stroke,
+                StrokeWidth = Math.Max(1.2f, strokePaint.StrokeWidth * 0.85f),
+                Color = strokePaint.Color,
+                PathEffect = strokePaint.PathEffect,
+                IsAntialias = true
+            })
+            using (var arrowFill = new SKPaint
+            {
+                Style = SKPaintStyle.Fill,
+                Color = strokePaint.Color,
+                IsAntialias = true
+            })
+            {
+                DrawClippedWorldSegment(canvas, camera, ext1Start, ext1End, linePaint);
+                DrawClippedWorldSegment(canvas, camera, ext2Start, ext2End, linePaint);
+                DrawClippedWorldSegment(canvas, camera, dimLineA, dimLineB, linePaint);
+
+                camera.WorldToScreenDouble(dimLineA.X, dimLineA.Y, out double sAx, out double sAy);
+                camera.WorldToScreenDouble(dimLineB.X, dimLineB.Y, out double sBx, out double sBy);
+
+                double spanPx = Math.Sqrt((sBx - sAx) * (sBx - sAx) + (sBy - sAy) * (sBy - sAy));
+                float arrowLenPx = (float)Math.Max(5.0, Math.Min(26.0, dim.ArrowSize * camera.ZoomScale));
+
+                if (spanPx > 3.0)
+                {
+                    float ux = (float)((sBx - sAx) / spanPx);
+                    float uy = (float)((sBy - sAy) / spanPx);
+                    bool arrowsInside = spanPx >= arrowLenPx * 2.4;
+
+                    if (sAx >= -100 && sAx <= camera.ViewportWidth + 100 && sAy >= -100 && sAy <= camera.ViewportHeight + 100)
+                        DrawArrowhead(canvas, new SKPoint((float)sAx, (float)sAy), arrowsInside ? ux : -ux, arrowsInside ? uy : -uy, arrowLenPx, arrowFill);
+                    if (sBx >= -100 && sBx <= camera.ViewportWidth + 100 && sBy >= -100 && sBy <= camera.ViewportHeight + 100)
+                        DrawArrowhead(canvas, new SKPoint((float)sBx, (float)sBy), arrowsInside ? -ux : ux, arrowsInside ? -uy : uy, arrowLenPx, arrowFill);
+                }
+
+                camera.WorldToScreenDouble(textCenter.X, textCenter.Y, out double tcx, out double tcy);
+                if (tcx >= -400 && tcx <= camera.ViewportWidth + 400 && tcy >= -400 && tcy <= camera.ViewportHeight + 400)
+                {
+                    string label = dim.MeasuredLength.ToString("F3", CultureInfo.InvariantCulture);
+                    float textPx = (float)Math.Max(9.0, Math.Min(42.0, dim.TextHeight * camera.ZoomScale));
+                    using (var textPaint = new SKPaint
+                    {
+                        Color = strokePaint.Color,
+                        TextSize = textPx,
+                        IsAntialias = true,
+                        Typeface = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold)
+                    })
+                    using (var bgMaskPaint = new SKPaint
+                    {
+                        Style = SKPaintStyle.Fill,
+                        Color = BackgroundColor,
+                        IsAntialias = false
+                    })
+                    {
+                        float tw = textPaint.MeasureText(label);
+                        canvas.Save();
+                        canvas.Translate((float)tcx, (float)tcy);
+                        if (dim.IsVertical)
+                            canvas.RotateDegrees(-90f);
+
+                        var maskRect = new SKRect(-tw * 0.5f - 4f, -textPx * 0.85f, tw * 0.5f + 4f, textPx * 0.25f);
+                        canvas.DrawRect(maskRect, bgMaskPaint);
+                        canvas.DrawText(label, -tw * 0.5f, -textPx * 0.08f, textPaint);
+                        canvas.Restore();
+                    }
+                }
+            }
+        }
+
+        private static void DrawArrowhead(SKCanvas canvas, SKPoint tip, float dirX, float dirY, float len, SKPaint fillPaint)
+        {
+            float halfWidth = len * 0.32f;
+            float baseX = tip.X + dirX * len;
+            float baseY = tip.Y + dirY * len;
+            float nx = -dirY;
+            float ny = dirX;
+
+            using (var path = new SKPath())
+            {
+                path.MoveTo(tip);
+                path.LineTo(baseX + nx * halfWidth, baseY + ny * halfWidth);
+                path.LineTo(baseX - nx * halfWidth, baseY - ny * halfWidth);
+                path.Close();
+                canvas.DrawPath(path, fillPaint);
+            }
+        }
+
+        private void DrawGrips(
+            SKCanvas canvas,
+            ViewportCamera camera,
+            IReadOnlyList<GripHandle> grips,
+            GripHandle? hoveredOrActiveGrip)
+        {
+            const float halfNormal = 3.5f; // 7x7 ekran pikseli
+            const float halfHot = 4.2f;    // Hover/aktif tutamaç hafif vurgulu (#FF4500)
+
+            for (int i = 0; i < grips.Count; i++)
+            {
+                var g = grips[i];
+                camera.WorldToScreenDouble(g.WorldPosition.X, g.WorldPosition.Y, out double sx, out double sy);
+                if (sx < -20 || sx > camera.ViewportWidth + 20 || sy < -20 || sy > camera.ViewportHeight + 20)
+                    continue;
+
+                bool isHot = g.IsSameGrip(hoveredOrActiveGrip);
+                float half = isHot ? halfHot : halfNormal;
+                var rect = new SKRect((float)sx - half, (float)sy - half, (float)sx + half, (float)sy + half);
+                canvas.DrawRect(rect, isHot ? _gripHotFill : _gripNormalFill);
+                canvas.DrawRect(rect, _gripBorderPaint);
+            }
+        }
+
+        private void DrawUcsCornerIcon(SKCanvas canvas, float height)
+        {
+            float bx = 24f;
+            float by = height - 24f;
+            float len = 34f;
+
+            canvas.DrawLine(bx, by, bx + len, by, _axisXPaint);
+            canvas.DrawLine(bx, by, bx, by - len, _axisYPaint);
+            canvas.DrawText("X", bx + len + 4f, by + 4f, _ucsTextPaint);
+            canvas.DrawText("Y", bx - 4f, by - len - 6f, _ucsTextPaint);
+        }
+
+        public static void DrawTextEntity(SKCanvas canvas, ViewportCamera camera, CadText text, SKColor color)
+        {
+            if (text == null || string.IsNullOrEmpty(text.Text))
+                return;
+
+            camera.WorldToScreenDouble(text.Position.X, text.Position.Y, out double sx, out double sy);
+            if (sx < -4000.0 || sx > camera.ViewportWidth + 4000.0 ||
+                sy < -4000.0 || sy > camera.ViewportHeight + 4000.0)
+                return;
+
+            float pixelHeight = (float)Math.Max(4.0, Math.Min(2400.0, text.Height * 1.39 * camera.ZoomScale));
+            SKFontStyle fontStyle = text.IsBold && text.IsItalic ? SKFontStyle.BoldItalic
+                : text.IsBold ? SKFontStyle.Bold
+                : text.IsItalic ? SKFontStyle.Italic
+                : SKFontStyle.Normal;
+
+            using (var typeface = SKTypeface.FromFamilyName(text.FontFamily ?? "Arial", fontStyle) ?? SKTypeface.Default)
+            using (var textPaint = new SKPaint
+            {
+                Color = color,
+                TextSize = pixelHeight,
+                IsAntialias = true,
+                Typeface = typeface
+            })
+            {
+                canvas.Save();
+                canvas.Translate((float)sx, (float)sy);
+                canvas.RotateDegrees((float)(-text.Rotation));
+
+                double spacing = Math.Max(0.2, text.LetterSpacing);
+                if (Math.Abs(spacing - 1.0) <= 1e-4)
+                {
+                    canvas.DrawText(text.Text, 0f, 0f, textPaint);
+                }
+                else
+                {
+                    float curX = 0f;
+                    string s = text.Text;
+                    for (int i = 0; i < s.Length; i++)
+                    {
+                        string ch = s[i].ToString();
+                        if (!char.IsWhiteSpace(s[i]))
+                            canvas.DrawText(ch, curX, 0f, textPaint);
+
+                        float adv = s[i] == ' '
+                            ? pixelHeight * 0.30f
+                            : Math.Max(pixelHeight * 0.15f, textPaint.MeasureText(ch));
+                        curX += (float)(adv * spacing);
+                    }
+                }
+
+                canvas.Restore();
+            }
+        }
+
+        /// <summary>
+        /// AutoCAD 2026 tarzı kısa çubuklu Crosshair imleç (kısa kollar + seçim modunda 8x8 px merkez Pickbox).
+        /// </summary>
+        private void DrawCrosshair(SKCanvas canvas, float width, float height, SKPoint cursor, bool showPickbox)
+        {
+            if (cursor.X < 0 || cursor.Y < 0 || cursor.X > width || cursor.Y > height)
+                return;
+
+            const float armLength = 28.0f;
+            const float halfPickbox = 4.0f; // 8x8 ekran pikseli kare Pickbox
+
+            if (showPickbox)
+            {
+                var rect = new SKRect(
+                    cursor.X - halfPickbox,
+                    cursor.Y - halfPickbox,
+                    cursor.X + halfPickbox,
+                    cursor.Y + halfPickbox);
+                canvas.DrawRect(rect, _crosshairPaint);
+
+                canvas.DrawLine(cursor.X - armLength, cursor.Y, cursor.X - halfPickbox, cursor.Y, _crosshairPaint);
+                canvas.DrawLine(cursor.X + halfPickbox, cursor.Y, cursor.X + armLength, cursor.Y, _crosshairPaint);
+                canvas.DrawLine(cursor.X, cursor.Y - armLength, cursor.X, cursor.Y - halfPickbox, _crosshairPaint);
+                canvas.DrawLine(cursor.X, cursor.Y + halfPickbox, cursor.X, cursor.Y + armLength, _crosshairPaint);
+            }
+            else
+            {
+                canvas.DrawLine(cursor.X - armLength, cursor.Y, cursor.X + armLength, cursor.Y, _crosshairPaint);
+                canvas.DrawLine(cursor.X, cursor.Y - armLength, cursor.X, cursor.Y + armLength, _crosshairPaint);
+            }
+        }
+    }
+}

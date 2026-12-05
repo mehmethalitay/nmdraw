@@ -1,0 +1,65 @@
+<UserControl x:Class="NMDRAW.UI.Controls.StatusBarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="#18191D"
+             Height="30">
+    <Border BorderBrush="#3E3E42" BorderThickness="0,1,0,0" Padding="8,2">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="252"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Anlık Dünya Koordinatları (0.001 mm mikron hassasiyetli) -->
+            <Border Grid.Column="0" Background="#101216" BorderBrush="#2C303A" BorderThickness="1" CornerRadius="2" Padding="7,1">
+                <TextBlock x:Name="CoordsText"
+                           Text="X:    0.000  Y:    0.000"
+                           Foreground="#E5E7EB"
+                           FontFamily="Consolas"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"/>
+            </Border>
+
+            <!-- Mod Butonları: GRID (F7), GSNAP (F9), OSNAP (F3), ORTHO (F8), POLAR (F10), OTRACK (F11), DYN (F12) -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Center">
+                <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggleStyle}" Content="GRID (F7)" ToolTip="Dinamik 10'luk Izgara (0.001 mm) — F7" IsChecked="True" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnGridSnap" Style="{StaticResource StatusToggleStyle}" Content="GSNAP (F9)" ToolTip="Izgara Adımına Yakala — F9" IsChecked="False" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggleStyle}" Content="OSNAP (F3)" ToolTip="Nesne Referans Yakalama — F3" IsChecked="True" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggleStyle}" Content="ORTHO (F8)" ToolTip="Yatay / Dikey Kilit — F8" IsChecked="False" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggleStyle}" Content="POLAR (F10)" ToolTip="45° Katları Açısal Işın Yakalama — F10" IsChecked="False" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnOtrack" Style="{StaticResource StatusToggleStyle}" Content="OTRACK (F11)" ToolTip="Referans Nokta Hizalama Işını — F11" IsChecked="True" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnDyn" Style="{StaticResource StatusToggleStyle}" Content="DYN (F12)" ToolTip="İmlece Kilitli Skia Dynamic Input HUD — F12" IsChecked="True" Click="ModeButton_Click"/>
+
+                <Rectangle Width="1" Fill="#3E3E42" Margin="6,3"/>
+
+                <CheckBox x:Name="ChkEnd" Content="End" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
+                <CheckBox x:Name="ChkMid" Content="Mid" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
+                <CheckBox x:Name="ChkCen" Content="Cen" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
+                <CheckBox x:Name="ChkInt" Content="Int" IsChecked="True" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center" Margin="3,0" Focusable="False" Click="SnapFilter_Click"/>
+            </StackPanel>
+
+            <!-- Canlı Parça Dış Ölçüsü ve Toplam Kesim Yolu Özeti -->
+            <TextBlock x:Name="SelectionSummaryText"
+                       Grid.Column="2"
+                       Text=""
+                       Foreground="#4ADE80"
+                       FontFamily="Consolas"
+                       FontWeight="SemiBold"
+                       FontSize="11"
+                       Margin="10,0"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"/>
+
+            <!-- Sağ bilgi etiketi -->
+            <TextBlock x:Name="ZoomInfoText"
+                       Grid.Column="3"
+                       Text="Grid: 10 mm | Zoom: 100%"
+                       Foreground="#9CA3AF"
+                       FontFamily="Consolas"
+                       FontSize="11"
+                       VerticalAlignment="Center"/>
+        </Grid>
+    </Border>
+</UserControl>

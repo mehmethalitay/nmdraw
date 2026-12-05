@@ -1,0 +1,3112 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using NMDRAW.Core;
+using NMDRAW.Core.Entities;
+using NMDRAW.Geometry;
+using NMDRAW.IO;
+using NMDRAW.Rendering;
+using NMDRAW.Tools;
+using NMDRAW.Tools.Draw;
+using NMDRAW.Tools.Modify;
+using SkiaSharp;
+using SkiaSharp.Views.Desktop;
+using WpfRectangle = System.Windows.Shapes.Rectangle;
+
+namespace NMDRAW.UI
+{
+    public partial class MainWindow : Window
+    {
+        private static readonly string[] SupportedLineTypes = { "Continuous", "Dashed", "Center", "Dot" };
+        private static List<string> _cachedSystemFonts;
+
+        private readonly CadDocument _document = new CadDocument();
+        private readonly ViewportCamera _camera = new ViewportCamera();
+        private readonly SnapEngine _snapEngine = new SnapEngine();
+        private readonly SkiaCanvasRenderer _renderer = new SkiaCanvasRenderer();
+        private readonly DxfService _dxfService = new DxfService();
+
+        private readonly SelectionTool _selectionTool = new SelectionTool();
+        private EditorContext _editorContext;
+        private IEditorTool _activeTool;
+        private ArrayTool _activeArrayTool;
+        private string _lastCommandAlias = "L";
+
+        private bool _isPanning;
+        private SKPoint _lastPanScreen;
+        private SKPoint? _currentCursorScreen;
+        private Point2D _lastRawCursorWorld;
+        private Point2D _lastHudCursorWorld;
+        private SnapResult? _currentSnap;
+        private QuickMeasureResult? _currentQuickMeasure;
+
+        private bool _suppressPropertyEvents;
+        private bool _suppressModeSync;
+        private bool _suppressArrayBarEvents;
+        private bool _suppressMhaEvents;
+        private bool _isRightPanelCollapsed;
+        private bool _isApplyingInlinePropertyEdit;
+
+        // 0.4 sn Polyline tutamaç hover zamanlayıcısı ve yanıp sönen Skia Dynamic Input caret zamanlayıcısı
+        private readonly DispatcherTimer _gripHoverTimer;
+        private readonly DispatcherTimer _caretBlinkTimer;
+        private GripHandle? _pendingMenuGrip;
+        private SKPoint _pendingMenuScreenPos;
+
+        // Sağ Özellikler Paneli canlı düzenleme referansları
+        private CadEntity _panelBoundEntity;
+        private CadText _liveEditTarget;
+        private string _liveEditOriginalText;
+        private bool _hasUncommittedLiveTextChange;
+        private ComboBox _propFontCombo;
+        private ToggleButton _propBoldToggle;
+        private ToggleButton _propItalicToggle;
+        private readonly Dictionary<string, TextBox> _propInputs = new Dictionary<string, TextBox>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, TextBlock> _propReadOnlyLabels = new Dictionary<string, TextBlock>(StringComparer.OrdinalIgnoreCase);
+
+        public MainWindow()
+        {
+            InitializeComponent();
+
+            _editorContext = new EditorContext
+            {
+                Document = _document,
+                Camera = _camera,
+                SnapEngine = _snapEngine,
+                IsOrthoEnabled = false,
+                IsGridSnapEnabled = false,
+                IsDynamicInputEnabled = true,
+                SetPrompt = prompt =>
+                {
+                    CommandLine.SetPrompt(prompt);
+                    _renderer.DynamicInput.CurrentStepPrompt = prompt ?? string.Empty;
+                },
+                LogMessage = msg => CommandLine.AppendLog(msg),
+                RequestRedraw = () => SkiaCanvas.InvalidateVisual(),
+                ReturnToDefaultTool = () => ActivateTool(_selectionTool)
+            };
+
+            _gripHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _gripHoverTimer.Tick += GripHoverTimer_Tick;
+
+            _caretBlinkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+            _caretBlinkTimer.Tick += (s, e) =>
+            {
+                if (_renderer.DynamicInput.IsEnabled &&
+                    _currentCursorScreen.HasValue &&
+                    (_activeTool?.GetDynamicBasePoint() != null ||
+                     _renderer.DynamicInput.IsCommandPopupOpen ||
+                     _renderer.DynamicInput.HasToolScalarInput))
+                {
+                    SkiaCanvas.InvalidateVisual();
+                }
+            };
+            _caretBlinkTimer.Start();
+
+            _selectionTool.HoveredGripChanged += SelectionTool_HoveredGripChanged;
+
+            PopulateRibbonAndPropertySelectors();
+
+            _document.DocumentChanged += (s, e) =>
+            {
+                _renderer.OpenContourMarkers.Clear();
+                HideGripMiniMenu();
+                if (_activeTool == _selectionTool)
+                    _selectionTool.RefreshGrips();
+                UpdateUndoRedoButtons();
+                UpdateDocumentSummary();
+                UpdateSelectionStatusSummary();
+                UpdateWindowTitle();
+                SkiaCanvas.InvalidateVisual();
+            };
+
+            _document.SelectionChanged += (s, e) =>
+            {
+                HideGripMiniMenu();
+                if (_activeTool == _selectionTool)
+                    _selectionTool.RefreshGrips();
+
+                if (_isApplyingInlinePropertyEdit && _panelBoundEntity != null)
+                    SyncPropertyControlsFromEntity(_panelBoundEntity);
+                else
+                    RefreshPropertiesPanel();
+
+                UpdateSelectionStatusSummary();
+                SkiaCanvas.InvalidateVisual();
+            };
+
+            CommandLine.CommandSubmitted += CommandLine_CommandSubmitted;
+            CommandLine.EscapePressed += (s, e) => HandleEscape();
+
+            StatusBar.ModesChanged += (s, e) => SyncModesFromStatusBar();
+            SyncModesFromStatusBar();
+
+            ActivateTool(_selectionTool);
+            UpdateUndoRedoButtons();
+            UpdateDocumentSummary();
+            RefreshPropertiesPanel();
+        }
+
+        #region Katman, ACI Renk, Çizgi Tipi & Sistem Fontu Seçicileri
+
+        private static List<string> GetSystemFontNames()
+        {
+            if (_cachedSystemFonts != null)
+                return _cachedSystemFonts;
+
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "Arial",
+                "Calibri",
+                "Consolas",
+                "Courier New",
+                "Georgia",
+                "Impact",
+                "Segoe UI",
+                "Tahoma",
+                "Times New Roman",
+                "Trebuchet MS",
+                "Verdana"
+            };
+
+            try
+            {
+                foreach (var ff in Fonts.SystemFontFamilies)
+                {
+                    if (!string.IsNullOrWhiteSpace(ff.Source))
+                        set.Add(ff.Source);
+                }
+            }
+            catch
+            {
+                // Bozuk sistem font kaydı varsa varsayılan listeyle devam et
+            }
+
+            _cachedSystemFonts = set.OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+            return _cachedSystemFonts;
+        }
+
+        private void PopulateRibbonAndPropertySelectors()
+        {
+            _suppressPropertyEvents = true;
+
+            ActiveLayerCombo.Items.Clear();
+            PropLayerCombo.Items.Clear();
+            foreach (var layer in _document.Layers)
+            {
+                ActiveLayerCombo.Items.Add(CreateLayerComboItem(layer));
+                PropLayerCombo.Items.Add(CreateLayerComboItem(layer));
+            }
+            ActiveLayerCombo.SelectedIndex = 0;
+
+            ActiveColorCombo.Items.Clear();
+            PropColorCombo.Items.Clear();
+            foreach (var color in CadColor.Palette)
+            {
+                ActiveColorCombo.Items.Add(CreateColorComboItem(color));
+                PropColorCombo.Items.Add(CreateColorComboItem(color));
+            }
+            ActiveColorCombo.SelectedIndex = 0;
+
+            ActiveLineTypeCombo.Items.Clear();
+            PropLineTypeCombo.Items.Clear();
+            foreach (string lt in SupportedLineTypes)
+            {
+                ActiveLineTypeCombo.Items.Add(new ComboBoxItem { Content = lt, Tag = lt });
+                PropLineTypeCombo.Items.Add(new ComboBoxItem { Content = lt, Tag = lt });
+            }
+            ActiveLineTypeCombo.SelectedIndex = 0;
+            PropLineTypeCombo.SelectedIndex = 0;
+
+            _suppressPropertyEvents = false;
+        }
+
+        private static ComboBoxItem CreateLayerComboItem(CadLayer layer)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(new WpfRectangle
+            {
+                Width = 11,
+                Height = 11,
+                Fill = new SolidColorBrush(Color.FromRgb(layer.Color.R, layer.Color.G, layer.Color.B)),
+                Stroke = Brushes.DimGray,
+                StrokeThickness = 1,
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = layer.Name,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            return new ComboBoxItem { Content = panel, Tag = layer.Name };
+        }
+
+        private static ComboBoxItem CreateColorComboItem(CadColor color)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(new WpfRectangle
+            {
+                Width = 11,
+                Height = 11,
+                Fill = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)),
+                Stroke = Brushes.DimGray,
+                StrokeThickness = 1,
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            panel.Children.Add(new TextBlock
+            {
+                Text = color.Name,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            return new ComboBoxItem { Content = panel, Tag = color };
+        }
+
+        private void ActiveLayerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (ActiveLayerCombo.SelectedItem is ComboBoxItem item && item.Tag is string layerName)
+            {
+                _document.ActiveLayerName = layerName;
+                SkiaCanvas.InvalidateVisual();
+            }
+        }
+
+        private void ActiveColorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (ActiveColorCombo.SelectedItem is ComboBoxItem item && item.Tag is CadColor color)
+            {
+                _document.ActiveColor = color;
+                SkiaCanvas.InvalidateVisual();
+            }
+        }
+
+        private void ActiveLineTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (ActiveLineTypeCombo.SelectedItem is ComboBoxItem item && item.Tag is string lt)
+            {
+                _document.ActiveLineType = lt;
+                SkiaCanvas.InvalidateVisual();
+            }
+        }
+
+        #endregion
+
+        #region SkiaSharp Çizim, Hızlı Tıklama Seçim (CaptureMouse), Çift Tık Metin & Dynamic Input
+
+        private SKPoint ToCanvasPixel(Point dipPoint)
+        {
+            double aw = Math.Max(1.0, SkiaCanvas.ActualWidth);
+            double ah = Math.Max(1.0, SkiaCanvas.ActualHeight);
+            SKSize canvasSize = SkiaCanvas.CanvasSize;
+            if (canvasSize.Width <= 1f || canvasSize.Height <= 1f)
+                return new SKPoint((float)dipPoint.X, (float)dipPoint.Y);
+
+            float sx = (float)(dipPoint.X * (canvasSize.Width / aw));
+            float sy = (float)(dipPoint.Y * (canvasSize.Height / ah));
+            return new SKPoint(sx, sy);
+        }
+
+        private Point ToCanvasDip(SKPoint pixelPoint)
+        {
+            double aw = Math.Max(1.0, SkiaCanvas.ActualWidth);
+            double ah = Math.Max(1.0, SkiaCanvas.ActualHeight);
+            SKSize canvasSize = SkiaCanvas.CanvasSize;
+            if (canvasSize.Width <= 1f || canvasSize.Height <= 1f)
+                return new Point(pixelPoint.X, pixelPoint.Y);
+
+            return new Point(pixelPoint.X * (aw / canvasSize.Width), pixelPoint.Y * (ah / canvasSize.Height));
+        }
+
+        private bool IsFreeAngleRotationOrMirrorActive()
+        {
+            return (_activeTool is RotateTool rt && rt.IsFreeAngleStep) ||
+                   (_activeTool is MirrorTool mt && mt.IsFreeAngleStep);
+        }
+
+        private Point2D ComputeEffectiveWorld(Point2D rawWorld, out bool hasSnapOrLock)
+        {
+            Point2D? dynBase = _activeTool?.GetDynamicBasePoint();
+
+            // Rotate ve Mirror açı/eksen adımlarında Ortho, Polar, Otrack, GridSnap ve OSNAP kilitlerini kapatarak
+            // 360° kesintisiz sonsuz serbest dönüş sağla (yalnızca klavyeden açı yazılırsa kilitle)
+            if (IsFreeAngleRotationOrMirrorActive())
+            {
+                _currentSnap = null;
+                _renderer.Tracking.ActiveRays.Clear();
+                hasSnapOrLock = false;
+
+                if (_renderer.DynamicInput.HasAnyTypedValue && dynBase.HasValue)
+                {
+                    Point2D locked = _renderer.DynamicInput.ApplyAxisLocks(dynBase, rawWorld, _activeTool?.Name ?? "SELECT");
+                    hasSnapOrLock = true;
+                    return locked;
+                }
+                return rawWorld;
+            }
+
+            _currentSnap = (_activeTool != null && !_activeTool.ShowPickbox)
+                ? _snapEngine.FindSnap(_document, rawWorld, _camera.ZoomScale, _activeTool.GetExtraSnapPoints())
+                : null;
+
+            Point2D candidate = rawWorld;
+            hasSnapOrLock = false;
+
+            if (_currentSnap.HasValue)
+            {
+                candidate = _currentSnap.Value.Point;
+                hasSnapOrLock = true;
+                _renderer.Tracking.RegisterHoveredSnap(candidate);
+            }
+            else if (_activeTool != null && !_activeTool.ShowPickbox)
+            {
+                // Polar Tracking (F10) ve Object Snap Tracking (F11)
+                candidate = _renderer.Tracking.ApplyTracking(
+                    rawWorld,
+                    dynBase,
+                    _camera.ZoomScale,
+                    _editorContext.IsOrthoEnabled,
+                    hasDirectSnap: false,
+                    out bool tracked);
+
+                if (tracked)
+                {
+                    hasSnapOrLock = true;
+                }
+                else if (_editorContext.IsGridSnapEnabled)
+                {
+                    candidate = _camera.SnapToGrid(rawWorld);
+                    hasSnapOrLock = true;
+                }
+            }
+            else
+            {
+                _renderer.Tracking.ActiveRays.Clear();
+            }
+
+            // Kullanıcı Dynamic Input kutusuna rakam girmişse imleci o uzunluk ve/veya açıya kilitle!
+            if (_renderer.DynamicInput.HasAnyTypedValue && dynBase.HasValue)
+            {
+                Point2D orthoAdjusted = _editorContext.ApplyConstraint(dynBase, candidate, hasSnapOrLock);
+                candidate = _renderer.DynamicInput.ApplyAxisLocks(dynBase, orthoAdjusted, _activeTool?.Name ?? "SELECT");
+                hasSnapOrLock = true;
+            }
+
+            return candidate;
+        }
+
+        private void SkiaCanvas_PaintSurface(object sender, SKPaintSurfaceEventArgs e)
+        {
+            IReadOnlyList<GripHandle> grips = (_activeTool == _selectionTool) ? _selectionTool.VisibleGrips : null;
+            GripHandle? hotGrip = (_activeTool == _selectionTool) ? _selectionTool.HighlightedGrip : null;
+
+            _renderer.Render(
+                e.Surface.Canvas,
+                e.Info.Width,
+                e.Info.Height,
+                _camera,
+                _document,
+                _activeTool,
+                _currentSnap,
+                _currentCursorScreen,
+                _lastHudCursorWorld,
+                _activeTool != null && _activeTool.ShowPickbox,
+                grips,
+                hotGrip,
+                _currentQuickMeasure);
+        }
+
+        private void CanvasHost_MouseMove(object sender, MouseEventArgs e)
+        {
+            Point dipPos = e.GetPosition(SkiaCanvas);
+            SKPoint screenPos = ToCanvasPixel(dipPos);
+            _currentCursorScreen = screenPos;
+
+            if (GripMiniMenu.Visibility == Visibility.Visible)
+            {
+                double menuLeft = Canvas.GetLeft(GripMiniMenu);
+                double menuTop = Canvas.GetTop(GripMiniMenu);
+                if (dipPos.X < menuLeft - 36 || dipPos.X > menuLeft + GripMiniMenu.ActualWidth + 36 ||
+                    dipPos.Y < menuTop - 36 || dipPos.Y > menuTop + GripMiniMenu.ActualHeight + 36)
+                {
+                    HideGripMiniMenu();
+                }
+            }
+
+            if (_isPanning && e.MiddleButton == MouseButtonState.Pressed)
+            {
+                double dx = screenPos.X - _lastPanScreen.X;
+                double dy = screenPos.Y - _lastPanScreen.Y;
+                _camera.Pan(dx, dy);
+                _lastPanScreen = screenPos;
+                Point2D panWorld = _camera.ScreenToWorld(screenPos);
+                _lastRawCursorWorld = panWorld;
+                _lastHudCursorWorld = panWorld;
+                StatusBar.UpdateCoordinates(panWorld, _camera.ZoomScale, _camera.GetDecadeGridStep());
+                SkiaCanvas.InvalidateVisual();
+                return;
+            }
+
+            Point2D rawWorld = _camera.ScreenToWorld(screenPos);
+            _lastRawCursorWorld = rawWorld;
+            Point2D effectiveWorld = ComputeEffectiveWorld(rawWorld, out bool hasSnapOrLock);
+
+            if (_activeTool == _selectionTool && _selectionTool.HighlightedGrip.HasValue && _selectionTool.ShowPickbox)
+            {
+                effectiveWorld = _selectionTool.HighlightedGrip.Value.WorldPosition;
+            }
+
+            Point2D? dynBase = _activeTool?.GetDynamicBasePoint();
+            if (IsFreeAngleRotationOrMirrorActive())
+            {
+                bool shiftOrtho = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                _lastHudCursorWorld = (!hasSnapOrLock && shiftOrtho && dynBase.HasValue)
+                    ? GeometryMath.ApplyOrtho(dynBase.Value, rawWorld)
+                    : effectiveWorld;
+            }
+            else
+            {
+                _lastHudCursorWorld = _editorContext.ApplyConstraint(dynBase, effectiveWorld, hasSnapOrLock);
+            }
+
+            // Alt tuşu basılıyken Anlık Boşluk Ölçer (Quick Measure)
+            if (_activeTool == _selectionTool && (Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+            {
+                _currentQuickMeasure = _renderer.QuickMeasure.MeasureAt(_document, rawWorld);
+            }
+            else
+            {
+                _currentQuickMeasure = null;
+            }
+
+            StatusBar.UpdateCoordinates(_lastHudCursorWorld, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            _activeTool?.OnMouseMove(effectiveWorld, rawWorld, screenPos, hasSnapOrLock);
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void CanvasHost_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            CommitPendingLiveTextEdit();
+            HideGripMiniMenu();
+
+            Point dipPos = e.GetPosition(SkiaCanvas);
+            SKPoint screenPos = ToCanvasPixel(dipPos);
+            _currentCursorScreen = screenPos;
+
+            if (e.ChangedButton == MouseButton.Middle)
+            {
+                CanvasHost.Focus();
+                if (e.ClickCount == 2)
+                {
+                    ZoomExtents();
+                    e.Handled = true;
+                    return;
+                }
+                _isPanning = true;
+                _lastPanScreen = screenPos;
+                CanvasHost.CaptureMouse();
+                e.Handled = true;
+                return;
+            }
+
+            Point2D rawWorld = _camera.ScreenToWorld(screenPos);
+            _lastRawCursorWorld = rawWorld;
+
+            // ÇİFT TIKLAMA İLE METİN DÜZENLEME (ClickCount == 2 ve nesne CadText ise anında Sağ Panelde aç!)
+            if (e.ChangedButton == MouseButton.Left &&
+                e.ClickCount == 2 &&
+                _activeTool == _selectionTool &&
+                !_selectionTool.HighlightedGrip.HasValue)
+            {
+                double pickTol = SelectionTool.PickboxRadiusPixels / Math.Max(_camera.ZoomScale, 1e-6);
+                var hitText = _document.FindAllEntitiesAt(rawWorld, pickTol).OfType<CadText>().FirstOrDefault();
+                if (hitText != null)
+                {
+                    _renderer.DynamicInput.ResetAll();
+                    _document.ClearSelection();
+                    hitText.IsSelected = true;
+                    _document.NotifySelectionChanged();
+                    OpenTextInRightPanelEditor(hitText);
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            CanvasHost.Focus();
+            Point2D effectiveWorld = ComputeEffectiveWorld(rawWorld, out bool hasSnapOrLock);
+            bool isShift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                _renderer.DynamicInput.ResetAll();
+                CanvasHost.CaptureMouse();
+                _activeTool?.OnMouseDown(effectiveWorld, rawWorld, screenPos, 0, isShift, hasSnapOrLock);
+                _lastHudCursorWorld = effectiveWorld;
+            }
+            else if (e.ChangedButton == MouseButton.Right)
+            {
+                if (_activeTool != _selectionTool || !_selectionTool.IsIdleForContextMenu)
+                {
+                    _renderer.DynamicInput.ResetAll();
+                    _activeTool?.OnMouseDown(effectiveWorld, rawWorld, screenPos, 1, isShift, hasSnapOrLock);
+                    e.Handled = true;
+                }
+            }
+
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void CanvasHost_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            Point dipPos = e.GetPosition(SkiaCanvas);
+            SKPoint screenPos = ToCanvasPixel(dipPos);
+            if (e.ChangedButton == MouseButton.Middle && _isPanning)
+            {
+                _isPanning = false;
+                if (CanvasHost.IsMouseCaptured)
+                    CanvasHost.ReleaseMouseCapture();
+                return;
+            }
+
+            Point2D rawWorld = _camera.ScreenToWorld(screenPos);
+            Point2D effectiveWorld = _currentSnap.HasValue ? _currentSnap.Value.Point : rawWorld;
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                _activeTool?.OnMouseUp(effectiveWorld, screenPos, 0);
+                if (CanvasHost.IsMouseCaptured && !_isPanning)
+                    CanvasHost.ReleaseMouseCapture();
+            }
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void CanvasHost_MouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            HideGripMiniMenu();
+            Point dipPos = e.GetPosition(SkiaCanvas);
+            SKPoint screenPos = ToCanvasPixel(dipPos);
+            double factor = e.Delta > 0 ? 1.22 : (1.0 / 1.22);
+            _camera.ZoomAtScreenPoint(screenPos, factor);
+
+            Point2D worldPos = _camera.ScreenToWorld(screenPos);
+            _lastRawCursorWorld = worldPos;
+            _lastHudCursorWorld = worldPos;
+            StatusBar.UpdateCoordinates(worldPos, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void CanvasHost_MouseLeave(object sender, MouseEventArgs e)
+        {
+            if (GripMiniMenu.IsMouseOver) return;
+            if (CanvasHost.IsMouseCaptured) return;
+            _currentCursorScreen = null;
+            _currentSnap = null;
+            _currentQuickMeasure = null;
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        #endregion
+
+        #region Çok İşlevli Polyline Tutamaç (0.4 sn Hover) Mini-Menüsü
+
+        private void SelectionTool_HoveredGripChanged(GripHandle? grip, SKPoint screenPos)
+        {
+            _gripHoverTimer.Stop();
+            if (!grip.HasValue)
+                return;
+
+            var g = grip.Value;
+            if (g.Entity is CadPolyline && (g.Kind == GripKind.PolyVertex || g.Kind == GripKind.PolySegmentMid))
+            {
+                _pendingMenuGrip = g;
+                _pendingMenuScreenPos = screenPos;
+                _gripHoverTimer.Start();
+            }
+        }
+
+        private void GripHoverTimer_Tick(object sender, EventArgs e)
+        {
+            _gripHoverTimer.Stop();
+            if (_activeTool != _selectionTool || !_selectionTool.IsIdleForContextMenu || !_pendingMenuGrip.HasValue)
+                return;
+
+            var g = _pendingMenuGrip.Value;
+            if (!(g.Entity is CadPolyline poly))
+                return;
+
+            bool isVertex = g.Kind == GripKind.PolyVertex;
+            BtnGripRemoveVertex.Visibility = isVertex ? Visibility.Visible : Visibility.Collapsed;
+            BtnGripConvertArc.Visibility = isVertex ? Visibility.Collapsed : Visibility.Visible;
+
+            if (!isVertex && g.Index >= 0 && g.Index < poly.Vertices.Count)
+            {
+                bool alreadyArc = Math.Abs(poly.Vertices[g.Index].Bulge) > 1e-5;
+                BtnGripConvertArc.Content = alreadyArc
+                    ? "╱ Doğruya Dönüştür (Convert to Line)"
+                    : "⌒ Yaya Dönüştür (Convert to Arc)";
+            }
+
+            Point dip = ToCanvasDip(_pendingMenuScreenPos);
+            double left = Math.Min(Math.Max(6.0, dip.X + 14.0), Math.Max(20.0, SkiaCanvas.ActualWidth - 210.0));
+            double top = Math.Min(Math.Max(6.0, dip.Y - 12.0), Math.Max(20.0, SkiaCanvas.ActualHeight - 130.0));
+
+            Canvas.SetLeft(GripMiniMenu, left);
+            Canvas.SetTop(GripMiniMenu, top);
+            GripMiniMenu.Visibility = Visibility.Visible;
+        }
+
+        private void HideGripMiniMenu()
+        {
+            _gripHoverTimer.Stop();
+            GripMiniMenu.Visibility = Visibility.Collapsed;
+        }
+
+        private void BtnGripStretch_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_pendingMenuGrip.HasValue) return;
+            var g = _pendingMenuGrip.Value;
+            HideGripMiniMenu();
+            _selectionTool.StartCustomGripSession(g);
+            CanvasHost.Focus();
+        }
+
+        private void BtnGripAddVertex_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_pendingMenuGrip.HasValue || !(_pendingMenuGrip.Value.Entity is CadPolyline poly))
+                return;
+
+            var g = _pendingMenuGrip.Value;
+            HideGripMiniMenu();
+
+            var withNewVertex = GripManager.InsertVertexClone(poly, g, out int newIdx);
+            _document.ApplyBatchEditWithUndo(new[] { poly }, new[] { withNewVertex }, "Polyline Köşe Ekle");
+            withNewVertex.IsSelected = true;
+            _document.NotifySelectionChanged();
+            _selectionTool.RefreshGrips();
+
+            var startGrip = new GripHandle
+            {
+                Entity = withNewVertex,
+                Kind = GripKind.PolyVertex,
+                Index = newIdx,
+                WorldPosition = withNewVertex.Vertices[newIdx].Position
+            };
+            _selectionTool.StartCustomGripSession(startGrip);
+            CanvasHost.Focus();
+        }
+
+        private void BtnGripRemoveVertex_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_pendingMenuGrip.HasValue || !(_pendingMenuGrip.Value.Entity is CadPolyline poly))
+                return;
+
+            var g = _pendingMenuGrip.Value;
+            HideGripMiniMenu();
+
+            var updated = GripManager.RemoveVertexClone(poly, g.Index);
+            if (updated == null)
+            {
+                CommandLine.AppendLog("Bu konturda daha fazla köşe silinemez.");
+                return;
+            }
+
+            _document.ApplyBatchEditWithUndo(new[] { poly }, new[] { updated }, "Polyline Köşe Sil");
+            updated.IsSelected = true;
+            _document.NotifySelectionChanged();
+            CanvasHost.Focus();
+        }
+
+        private void BtnGripConvertArc_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_pendingMenuGrip.HasValue || !(_pendingMenuGrip.Value.Entity is CadPolyline poly))
+                return;
+
+            var g = _pendingMenuGrip.Value;
+            HideGripMiniMenu();
+
+            if (g.Index < 0 || g.Index >= poly.SegmentCount) return;
+
+            bool alreadyArc = Math.Abs(poly.Vertices[g.Index].Bulge) > 1e-5;
+            if (alreadyArc)
+            {
+                var flatClone = (CadPolyline)poly.Clone();
+                flatClone.IsSelected = true;
+                flatClone.Vertices[g.Index] = new PolylineVertex(flatClone.Vertices[g.Index].Position, 0.0);
+                _document.ApplyBatchEditWithUndo(new[] { poly }, new[] { flatClone }, "Kenarı Doğruya Dönüştür");
+                flatClone.IsSelected = true;
+                _document.NotifySelectionChanged();
+            }
+            else
+            {
+                var arcGrip = new GripHandle
+                {
+                    Entity = poly,
+                    Kind = GripKind.PolyArcApex,
+                    Index = g.Index,
+                    WorldPosition = g.WorldPosition
+                };
+                _selectionTool.StartCustomGripSession(arcGrip);
+            }
+            CanvasHost.Focus();
+        }
+
+        #endregion
+
+        #region Modalsız Canlı Etkileşimli Array Ayar Çubuğu
+
+        private void AttachInteractiveArrayBar(ArrayTool tool)
+        {
+            _activeArrayTool = tool;
+            SyncArrayBarControlsFromTool();
+            ArrayContextBar.Visibility = Visibility.Visible;
+        }
+
+        private void DetachInteractiveArrayBar()
+        {
+            _activeArrayTool = null;
+            ArrayContextBar.Visibility = Visibility.Collapsed;
+        }
+
+        private void SyncArrayBarControlsFromTool()
+        {
+            if (_activeArrayTool == null) return;
+            _suppressArrayBarEvents = true;
+
+            RbArrayPolar.IsChecked = _activeArrayTool.IsPolar;
+            RbArrayRect.IsChecked = !_activeArrayTool.IsPolar;
+            ArrayRectFields.Visibility = _activeArrayTool.IsPolar ? Visibility.Collapsed : Visibility.Visible;
+            ArrayPolarFields.Visibility = _activeArrayTool.IsPolar ? Visibility.Visible : Visibility.Collapsed;
+
+            TxtArrRows.Text = _activeArrayTool.Rows.ToString(CultureInfo.InvariantCulture);
+            TxtArrCols.Text = _activeArrayTool.Columns.ToString(CultureInfo.InvariantCulture);
+            TxtArrRowSp.Text = _activeArrayTool.RowSpacing.ToString("0.##", CultureInfo.InvariantCulture);
+            TxtArrColSp.Text = _activeArrayTool.ColSpacing.ToString("0.##", CultureInfo.InvariantCulture);
+
+            TxtArrPolarCount.Text = _activeArrayTool.PolarCount.ToString(CultureInfo.InvariantCulture);
+            TxtArrPolarAngle.Text = _activeArrayTool.PolarTotalAngle.ToString("0.##", CultureInfo.InvariantCulture);
+            ChkArrRotate.IsChecked = _activeArrayTool.RotatePolarItems;
+
+            _suppressArrayBarEvents = false;
+        }
+
+        private void ArrayContextBar_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && _activeArrayTool != null)
+            {
+                _activeArrayTool.CommitArrayAndFinish();
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                HandleEscape();
+                e.Handled = true;
+            }
+        }
+
+        private void ArrayMode_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_suppressArrayBarEvents || _activeArrayTool == null) return;
+            _activeArrayTool.IsPolar = RbArrayPolar.IsChecked == true;
+            ArrayRectFields.Visibility = _activeArrayTool.IsPolar ? Visibility.Collapsed : Visibility.Visible;
+            ArrayPolarFields.Visibility = _activeArrayTool.IsPolar ? Visibility.Visible : Visibility.Collapsed;
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void ArrayInput_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressArrayBarEvents || _activeArrayTool == null) return;
+
+            if (int.TryParse(TxtArrRows.Text.Trim(), out int rows) && rows >= 1)
+                _activeArrayTool.Rows = Math.Min(60, rows);
+            if (int.TryParse(TxtArrCols.Text.Trim(), out int cols) && cols >= 1)
+                _activeArrayTool.Columns = Math.Min(60, cols);
+            if (CommandInputParser.TryParseDouble(TxtArrRowSp.Text, out double rSp))
+                _activeArrayTool.RowSpacing = rSp;
+            if (CommandInputParser.TryParseDouble(TxtArrColSp.Text, out double cSp))
+                _activeArrayTool.ColSpacing = cSp;
+
+            if (int.TryParse(TxtArrPolarCount.Text.Trim(), out int pCnt) && pCnt >= 2)
+                _activeArrayTool.PolarCount = Math.Min(180, pCnt);
+            if (CommandInputParser.TryParseDouble(TxtArrPolarAngle.Text, out double pAng) && Math.Abs(pAng) > 1e-3)
+                _activeArrayTool.PolarTotalAngle = pAng;
+
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void ArrayInput_CheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (_suppressArrayBarEvents || _activeArrayTool == null) return;
+            _activeArrayTool.RotatePolarItems = ChkArrRotate.IsChecked == true;
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void BtnArrayPickCenter_Click(object sender, RoutedEventArgs e)
+        {
+            _activeArrayTool?.BeginPickPolarCenterMode();
+            CanvasHost.Focus();
+        }
+
+        private void BtnArrayCommit_Click(object sender, RoutedEventArgs e)
+        {
+            _activeArrayTool?.CommitArrayAndFinish();
+            CanvasHost.Focus();
+        }
+
+        private void BtnArrayCancel_Click(object sender, RoutedEventArgs e)
+        {
+            HandleEscape();
+        }
+
+        #endregion
+
+        #region Komut Satırı, İmleç Üzerinde Komut Autocomplete & Tam Klavye Kısayolları
+
+        private void ActivateTool(IEditorTool tool)
+        {
+            CommitPendingLiveTextEdit();
+            HideGripMiniMenu();
+            CommandLine.AllowSpaceInInput = false;
+            _renderer.DynamicInput.ResetAll();
+
+            if (_activeTool is ArrayTool && !(tool is ArrayTool))
+                DetachInteractiveArrayBar();
+
+            if (tool == null) tool = _selectionTool;
+            _activeTool = tool;
+            HighlightActiveToolbarButton();
+            _activeTool.OnActivate(_editorContext);
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void HighlightActiveToolbarButton()
+        {
+            var normalBorder = new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x42));
+            var activeBorder = new SolidColorBrush(Color.FromRgb(0x33, 0xCC, 0xFF));
+
+            // Sekme 1: Giriş (Home)
+            BtnLine.BorderBrush = _activeTool is LineTool ? activeBorder : normalBorder;
+            BtnPolyline.BorderBrush = _activeTool is PolylineTool ? activeBorder : normalBorder;
+            BtnRectangle.BorderBrush = _activeTool is RectangleTool ? activeBorder : normalBorder;
+            BtnArc.BorderBrush = _activeTool is ArcTool ? activeBorder : normalBorder;
+            BtnCircle.BorderBrush = _activeTool is CircleTool ? activeBorder : normalBorder;
+            BtnText.BorderBrush = (_activeTool is TextTool || _activeTool is TextEditTool) ? activeBorder : normalBorder;
+            BtnCopyRibbon.BorderBrush = _activeTool is CopyTool ? activeBorder : normalBorder;
+            BtnDimension.BorderBrush = _activeTool is DimensionTool ? activeBorder : normalBorder;
+
+            BtnMove.BorderBrush = _activeTool is MoveTool ? activeBorder : normalBorder;
+            BtnRotate.BorderBrush = _activeTool is RotateTool ? activeBorder : normalBorder;
+            BtnTrim.BorderBrush = (_activeTool is TrimTool && !(_activeTool is ExtendTool)) ? activeBorder : normalBorder;
+            BtnExtend.BorderBrush = _activeTool is ExtendTool ? activeBorder : normalBorder;
+            BtnMirror.BorderBrush = _activeTool is MirrorTool ? activeBorder : normalBorder;
+            BtnFillet.BorderBrush = _activeTool is FilletTool ? activeBorder : normalBorder;
+            BtnArray.BorderBrush = _activeTool is ArrayTool ? activeBorder : normalBorder;
+            BtnOffset.BorderBrush = _activeTool is OffsetTool ? activeBorder : normalBorder;
+            BtnScale.BorderBrush = _activeTool is ScaleTool ? activeBorder : normalBorder;
+            BtnMatchProp.BorderBrush = _activeTool is MatchPropertiesTool ? activeBorder : normalBorder;
+            BtnExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
+            BtnPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
+            BtnTextExplode.BorderBrush = _activeTool is TextExplodeTool ? activeBorder : normalBorder;
+            BtnOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
+            BtnMhaHome.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
+
+            // Sekme 2: CNC & Kontur
+            BtnMhaCnc.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
+            BtnCncOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
+            BtnCncPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
+            BtnCncExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
+            BtnCncTextExplode.BorderBrush = _activeTool is TextExplodeTool ? activeBorder : normalBorder;
+            BtnCncBreak.BorderBrush = _activeTool is BreakAtPointTool ? activeBorder : normalBorder;
+        }
+
+        private void CommandLine_CommandSubmitted(object sender, string rawInput)
+        {
+            string input = CommandLine.AllowSpaceInInput
+                ? (rawInput ?? string.Empty)
+                : (rawInput ?? string.Empty).Trim();
+
+            if (_activeTool != null && (_activeTool != _selectionTool || !_selectionTool.IsIdleForContextMenu))
+            {
+                if (_activeTool.OnCommandInput(input))
+                {
+                    _renderer.DynamicInput.ResetBuffer();
+                    if (!CommandLine.AllowSpaceInInput && CommandLine.HasInputFocus)
+                        CanvasHost.Focus();
+                    SkiaCanvas.InvalidateVisual();
+                    return;
+                }
+            }
+
+            if (string.IsNullOrEmpty(input))
+            {
+                if (!string.IsNullOrEmpty(_lastCommandAlias))
+                    ExecuteCommandByAlias(_lastCommandAlias);
+                if (!CommandLine.AllowSpaceInInput && CommandLine.HasInputFocus)
+                    CanvasHost.Focus();
+                return;
+            }
+
+            ExecuteCommandByAlias(input);
+            if (!CommandLine.AllowSpaceInInput && CommandLine.HasInputFocus)
+                CanvasHost.Focus();
+        }
+
+        private void ExecuteCommandByAlias(string cmdText)
+        {
+            if (string.IsNullOrWhiteSpace(cmdText)) return;
+            string upper = cmdText.Trim().ToUpperInvariant();
+
+            switch (upper)
+            {
+                case "L":
+                case "LINE":
+                    _lastCommandAlias = "L";
+                    ActivateTool(new LineTool());
+                    break;
+
+                case "PL":
+                case "PLINE":
+                case "POLYLINE":
+                    _lastCommandAlias = "PL";
+                    ActivateTool(new PolylineTool());
+                    break;
+
+                case "REC":
+                case "RECT":
+                case "RECTANG":
+                case "RECTANGLE":
+                    _lastCommandAlias = "REC";
+                    ActivateTool(new RectangleTool());
+                    break;
+
+                case "C":
+                case "CIRCLE":
+                    _lastCommandAlias = "C";
+                    ActivateTool(new CircleTool());
+                    break;
+
+                case "A":
+                case "ARC":
+                    _lastCommandAlias = "A";
+                    ActivateTool(new ArcTool());
+                    break;
+
+                case "T":
+                case "TEXT":
+                    _lastCommandAlias = "T";
+                    ActivateTool(new TextTool { SetSpaceAllowedInCommandBox = allow => CommandLine.AllowSpaceInInput = allow });
+                    break;
+
+                case "ED":
+                case "DDEDIT":
+                case "TEXTEDIT":
+                    _lastCommandAlias = "ED";
+                    ActivateTool(new TextEditTool { OpenTextInPropertiesEditor = OpenTextInRightPanelEditor });
+                    break;
+
+                case "DLI":
+                case "DIMLINEAR":
+                case "DIM":
+                    _lastCommandAlias = "DLI";
+                    ActivateTool(new DimensionTool());
+                    break;
+
+                case "M":
+                case "MOVE":
+                    _lastCommandAlias = "M";
+                    ActivateTool(new MoveTool());
+                    break;
+
+                case "CO":
+                case "CP":
+                case "COPY":
+                    _lastCommandAlias = "CO";
+                    ActivateTool(new CopyTool());
+                    break;
+
+                case "COPYBASE":
+                    ActivateTool(new CopyWithBasePointTool());
+                    break;
+
+                case "PASTE":
+                    ActivateTool(new PasteTool());
+                    break;
+
+                case "RO":
+                case "ROTATE":
+                    _lastCommandAlias = "RO";
+                    ActivateTool(new RotateTool());
+                    break;
+
+                case "MI":
+                case "MIRROR":
+                    _lastCommandAlias = "MI";
+                    ActivateTool(new MirrorTool());
+                    break;
+
+                case "SC":
+                case "SCALE":
+                    _lastCommandAlias = "SC";
+                    ActivateTool(new ScaleTool());
+                    break;
+
+                case "O":
+                case "OFFSET":
+                    _lastCommandAlias = "O";
+                    ActivateTool(new OffsetTool());
+                    break;
+
+                case "TR":
+                case "TRIM":
+                    _lastCommandAlias = "TR";
+                    ActivateTool(new TrimTool(defaultExtendMode: false));
+                    break;
+
+                case "EX":
+                case "EXTEND":
+                    _lastCommandAlias = "EX";
+                    ActivateTool(new ExtendTool());
+                    break;
+
+                case "F":
+                case "FILLET":
+                    _lastCommandAlias = "F";
+                    ActivateTool(new FilletTool());
+                    break;
+
+                case "AR":
+                case "ARRAY":
+                    _lastCommandAlias = "AR";
+                    ActivateTool(new ArrayTool
+                    {
+                        OnAttachBar = AttachInteractiveArrayBar,
+                        OnDetachBar = DetachInteractiveArrayBar,
+                        OnParametersUpdatedByDrag = SyncArrayBarControlsFromTool
+                    });
+                    break;
+
+                case "MA":
+                case "MATCHPROP":
+                    _lastCommandAlias = "MA";
+                    ActivateTool(new MatchPropertiesTool());
+                    break;
+
+                case "BR":
+                case "BREAK":
+                    _lastCommandAlias = "BR";
+                    ActivateTool(new BreakAtPointTool());
+                    break;
+
+                case "MHA":
+                case "MHATRIM":
+                    _lastCommandAlias = "MHA";
+                    ActivateTool(new MhaTrimmerTool
+                    {
+                        OnParametersChangedFromTool = SyncMhaRibbonControlsFromTool,
+                        OnEnsureLayerUiSynced = RefreshLayerCombosPreservingSelection
+                    });
+                    break;
+
+                case "X":
+                case "EXPLODE":
+                    _lastCommandAlias = "X";
+                    ActivateTool(new ExplodeTool());
+                    break;
+
+                case "PE":
+                case "PEDIT":
+                case "JOIN":
+                    _lastCommandAlias = "PE";
+                    ActivateTool(new PeditJoinTool());
+                    break;
+
+                case "TXTEXP":
+                case "TEXTEXPLODE":
+                    _lastCommandAlias = "TXTEXP";
+                    ActivateTool(new TextExplodeTool());
+                    break;
+
+                case "OVERKILL":
+                case "OV":
+                    _lastCommandAlias = "OVERKILL";
+                    ActivateTool(new OverkillTool());
+                    break;
+
+                case "SELECTSIMILAR":
+                    ExecuteSelectSimilar();
+                    break;
+
+                case "CHECK":
+                case "KONTUR":
+                    RunContourCheck();
+                    break;
+
+                case "DEL":
+                case "ERASE":
+                case "E":
+                    DeleteSelectedEntities();
+                    break;
+
+                case "U":
+                case "UNDO":
+                    PerformUndo();
+                    break;
+
+                case "REDO":
+                    PerformRedo();
+                    break;
+
+                case "ZE":
+                case "ZOOM":
+                    ZoomExtents();
+                    break;
+
+                case "ZS":
+                case "ZOOMSEL":
+                    ZoomToSelection();
+                    break;
+
+                case "OPEN":
+                case "DXFIN":
+                    OpenDxfDialog();
+                    break;
+
+                case "SAVE":
+                    SaveQuickOrAs(forceSaveAs: false);
+                    break;
+
+                case "SAVEAS":
+                case "DXFOUT":
+                    SaveQuickOrAs(forceSaveAs: true);
+                    break;
+
+                case "NEW":
+                    NewDrawing();
+                    break;
+
+                default:
+                    CommandLine.AppendLog("Bilinmeyen komut: " + upper + " (F1 ile Kısayol Rehberini açabilirsiniz)");
+                    break;
+            }
+        }
+
+        private void HandleEscape()
+        {
+            HideGripMiniMenu();
+            CommandLine.AllowSpaceInInput = false;
+            CommandLine.ClearInput();
+            _renderer.DynamicInput.ResetAll();
+            _renderer.OpenContourMarkers.Clear();
+            _currentQuickMeasure = null;
+
+            if (_activeTool != null && _activeTool != _selectionTool)
+            {
+                _activeTool.OnCancel();
+                CommandLine.AppendLog("*İptal*");
+                ActivateTool(_selectionTool);
+            }
+            else
+            {
+                _selectionTool.OnCancel();
+            }
+            CanvasHost.Focus();
+        }
+
+        private void Window_PreviewKeyUp(object sender, KeyEventArgs e)
+        {
+            if (Keyboard.FocusedElement is TextBox)
+                return;
+
+            if (e.Key == Key.System || e.SystemKey == Key.LeftAlt || e.SystemKey == Key.RightAlt)
+            {
+                if (_currentQuickMeasure.HasValue)
+                {
+                    _currentQuickMeasure = null;
+                    SkiaCanvas.InvalidateVisual();
+                }
+            }
+            else if ((e.Key == Key.LeftShift || e.Key == Key.RightShift) && _activeTool is TrimTool)
+            {
+                _activeTool.OnMouseMove(_lastRawCursorWorld, _lastRawCursorWorld, _currentCursorScreen ?? default, false);
+                SkiaCanvas.InvalidateVisual();
+            }
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            // KRİTİK ODAK KURALI: Sağ Panel, Array Çubuğu veya Alt Komut Satırındaki bir TextBox odaklıyken
+            // tuşları asla yakalama (Enter ve ESC kendi TextBox olaylarında tuvale odak döndürür).
+            if (Keyboard.FocusedElement is TextBox)
+                return;
+
+            ModifierKeys mods = Keyboard.Modifiers;
+            bool ctrl = (mods & ModifierKeys.Control) != 0;
+            bool shift = (mods & ModifierKeys.Shift) != 0;
+            bool alt = (mods & ModifierKeys.Alt) != 0;
+
+            // Alt tuşu: Anlık Boşluk Ölçer (WPF sistem menüsü bip sesini engelle)
+            if (e.Key == Key.System && (e.SystemKey == Key.LeftAlt || e.SystemKey == Key.RightAlt))
+            {
+                if (_activeTool == _selectionTool && _currentCursorScreen.HasValue)
+                {
+                    _currentQuickMeasure = _renderer.QuickMeasure.MeasureAt(_document, _lastRawCursorWorld);
+                    SkiaCanvas.InvalidateVisual();
+                }
+                e.Handled = true;
+                return;
+            }
+
+            // Trim / Extend aktifken Shift basıldığında önizlemeyi anında güncelle
+            if ((e.Key == Key.LeftShift || e.Key == Key.RightShift) && _activeTool is TrimTool)
+            {
+                _activeTool.OnMouseMove(_lastRawCursorWorld, _lastRawCursorWorld, _currentCursorScreen ?? default, false);
+                SkiaCanvas.InvalidateVisual();
+            }
+
+            // 1. İmleç Üzerinde Komut Autocomplete Açıkken (Yukarı/Aşağı ok, Backspace, Enter/Space, ESC)
+            if (_renderer.DynamicInput.IsCommandPopupOpen)
+            {
+                if (e.Key == Key.Down)
+                {
+                    _renderer.DynamicInput.MoveSuggestionSelection(+1);
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Up)
+                {
+                    _renderer.DynamicInput.MoveSuggestionSelection(-1);
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Back)
+                {
+                    _renderer.DynamicInput.BackspaceCommandPopup();
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Enter || e.Key == Key.Space)
+                {
+                    string chosenCmd = _renderer.DynamicInput.AcceptCommandPopup();
+                    SkiaCanvas.InvalidateVisual();
+                    if (!string.IsNullOrEmpty(chosenCmd))
+                        ExecuteCommandByAlias(chosenCmd);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.Key == Key.Escape)
+                {
+                    _renderer.DynamicInput.ClearCommandPopup();
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (e.Key == Key.Escape)
+            {
+                HandleEscape();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.F1)
+            {
+                ShowShortcutHelp();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.F3) { ToggleMode(() => StatusBar.IsSnapEnabled = !StatusBar.IsSnapEnabled, "OSNAP", StatusBar.IsSnapEnabled); e.Handled = true; return; }
+            if (e.Key == Key.F7) { ToggleMode(() => StatusBar.IsGridEnabled = !StatusBar.IsGridEnabled, "GRID", StatusBar.IsGridEnabled); e.Handled = true; return; }
+            if (e.Key == Key.F8) { ToggleMode(() => StatusBar.IsOrthoEnabled = !StatusBar.IsOrthoEnabled, "ORTHO", StatusBar.IsOrthoEnabled); e.Handled = true; return; }
+            if (e.Key == Key.F9) { ToggleMode(() => StatusBar.IsGridSnapEnabled = !StatusBar.IsGridSnapEnabled, "GRID SNAP", StatusBar.IsGridSnapEnabled); e.Handled = true; return; }
+            if (e.Key == Key.F10) { ToggleMode(() => StatusBar.IsPolarEnabled = !StatusBar.IsPolarEnabled, "POLAR TRACKING", StatusBar.IsPolarEnabled); e.Handled = true; return; }
+            if (e.Key == Key.F11) { ToggleMode(() => StatusBar.IsOsnapTrackEnabled = !StatusBar.IsOsnapTrackEnabled, "OSNAP TRACKING", StatusBar.IsOsnapTrackEnabled); e.Handled = true; return; }
+            if (e.Key == Key.F12) { ToggleMode(() => StatusBar.IsDynamicInputEnabled = !StatusBar.IsDynamicInputEnabled, "DYNAMIC INPUT", StatusBar.IsDynamicInputEnabled); e.Handled = true; return; }
+
+            // Global Ctrl ve Ctrl+Shift Kısayolları
+            if (ctrl)
+            {
+                if (e.Key == Key.Z) { PerformUndo(); e.Handled = true; return; }
+                if (e.Key == Key.Y) { PerformRedo(); e.Handled = true; return; }
+                if (e.Key == Key.S) { SaveQuickOrAs(forceSaveAs: shift); e.Handled = true; return; }
+                if (e.Key == Key.O) { OpenDxfDialog(); e.Handled = true; return; }
+                if (e.Key == Key.N) { NewDrawing(); e.Handled = true; return; }
+                if (e.Key == Key.A) { SelectAllEntities(); e.Handled = true; return; }
+
+                if (e.Key == Key.C)
+                {
+                    if (shift)
+                        ExecuteCommandByAlias("COPYBASE");
+                    else
+                        CopySelectedToClipboard();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.X)
+                {
+                    CutSelectedToClipboard();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.V)
+                {
+                    if (shift)
+                        PasteToOriginalCoordinates();
+                    else
+                        ExecuteCommandByAlias("PASTE");
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            // Shift + Space: Çakışan (üst üste binmiş) nesneler arasında sırayla geçiş
+            if (shift && e.Key == Key.Space && _activeTool == _selectionTool)
+            {
+                _selectionTool.CycleOverlappingEntity(_lastRawCursorWorld);
+                e.Handled = true;
+                return;
+            }
+
+            // 2. Aktif Araçta İmleç Üzerinde Yazılan Değer / Seçenek / Metin Tamponu (ToolScalarBuffer)
+            bool isToolActive = _activeTool != null && (_activeTool != _selectionTool || !_selectionTool.IsIdleForContextMenu);
+            if (isToolActive && _renderer.DynamicInput.IsEnabled && _renderer.DynamicInput.HasToolScalarInput)
+            {
+                if (e.Key == Key.Back)
+                {
+                    _renderer.DynamicInput.BackspaceToolScalar();
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Space && CommandLine.AllowSpaceInInput)
+                {
+                    _renderer.DynamicInput.AppendToolScalarChar(' ');
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Enter || (e.Key == Key.Space && !CommandLine.AllowSpaceInInput))
+                {
+                    string scalarInput = _renderer.DynamicInput.ConsumeToolScalar();
+                    CommandLine_CommandSubmitted(this, scalarInput);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            // 3. Aktif Araçta Baz Nokta Varken İmleç Üstü [ Uzunluk ] ve [ Açı ° ] Kutuları (Tab ile Geçiş)
+            Point2D? dynBase = _activeTool?.GetDynamicBasePoint();
+            bool dynVectorActive = _renderer.DynamicInput.IsEnabled &&
+                                   dynBase.HasValue &&
+                                   !_renderer.DynamicInput.HasToolScalarInput &&
+                                   !CommandLine.AllowSpaceInInput;
+
+            if (dynVectorActive && !ctrl && !alt)
+            {
+                if (TryKeyToNumericChar(e.Key, shift, out char numCh))
+                {
+                    if (_renderer.DynamicInput.TryAppendChar(numCh))
+                    {
+                        RefreshDynamicLockedPreview();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+
+                if (e.Key == Key.Tab)
+                {
+                    _renderer.DynamicInput.ToggleTabBox();
+                    SkiaCanvas.InvalidateVisual();
+                    e.Handled = true;
+                    return;
+                }
+
+                if (e.Key == Key.Back && _renderer.DynamicInput.HasAnyTypedValue)
+                {
+                    _renderer.DynamicInput.TryBackspace();
+                    RefreshDynamicLockedPreview();
+                    e.Handled = true;
+                    return;
+                }
+
+                if ((e.Key == Key.Enter || e.Key == Key.Space) && _renderer.DynamicInput.HasAnyTypedValue)
+                {
+                    string built = _renderer.DynamicInput.BuildCommandSubmission(dynBase, _lastRawCursorWorld, _activeTool?.Name ?? "SELECT");
+                    if (!string.IsNullOrEmpty(built))
+                    {
+                        CommandLine_CommandSubmitted(this, built);
+                    }
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (e.Key == Key.Tab && _activeTool is MhaTrimmerTool activeMha && !_renderer.DynamicInput.HasToolScalarInput)
+            {
+                ToggleMhaOrientation();
+                activeMha.RefreshLivePreview();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Delete)
+            {
+                DeleteSelectedEntities();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == Key.Enter || (e.Key == Key.Space && !CommandLine.AllowSpaceInInput))
+            {
+                CommandLine_CommandSubmitted(this, string.Empty);
+                e.Handled = true;
+            }
+        }
+
+        private void Window_PreviewTextInput(object sender, TextCompositionEventArgs e)
+        {
+            if (Keyboard.FocusedElement is TextBox)
+                return;
+
+            if (string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0]))
+                return;
+
+            if (e.Text == " ")
+            {
+                if (!CommandLine.AllowSpaceInInput)
+                    return;
+                if (_renderer.DynamicInput.IsEnabled)
+                    return;
+            }
+
+            // Dynamic Input (F12) açıkken tüm komut ve parametre yazımı doğrudan imleç yanında gerçekleşir!
+            if (_renderer.DynamicInput.IsEnabled)
+            {
+                bool isIdleSelect = _activeTool == _selectionTool && _selectionTool.IsIdleForContextMenu;
+                if (isIdleSelect)
+                {
+                    foreach (char ch in e.Text)
+                    {
+                        if (!char.IsWhiteSpace(ch))
+                            _renderer.DynamicInput.AppendCommandChar(ch);
+                    }
+                }
+                else
+                {
+                    foreach (char ch in e.Text)
+                        _renderer.DynamicInput.AppendToolScalarChar(ch);
+                }
+
+                SkiaCanvas.InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            // Dynamic Input kapalıysa (F12 pasif) alt komut satırına yaz
+            CommandLine.FocusAndAppendChar(e.Text);
+            e.Handled = true;
+        }
+
+        private void RefreshDynamicLockedPreview()
+        {
+            if (_currentCursorScreen.HasValue)
+            {
+                Point2D eff = ComputeEffectiveWorld(_lastRawCursorWorld, out bool locked);
+                _lastHudCursorWorld = eff;
+                _activeTool?.OnMouseMove(eff, _lastRawCursorWorld, _currentCursorScreen.Value, locked);
+                StatusBar.UpdateCoordinates(eff, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            }
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private static bool TryKeyToNumericChar(Key key, bool shift, out char ch)
+        {
+            ch = '\0';
+            if (shift) return false;
+
+            if (key >= Key.D0 && key <= Key.D9) { ch = (char)('0' + (key - Key.D0)); return true; }
+            if (key >= Key.NumPad0 && key <= Key.NumPad9) { ch = (char)('0' + (key - Key.NumPad0)); return true; }
+            if (key == Key.Decimal || key == Key.OemPeriod) { ch = '.'; return true; }
+            if (key == Key.OemComma) { ch = '.'; return true; }
+            if (key == Key.Subtract || key == Key.OemMinus) { ch = '-'; return true; }
+            return false;
+        }
+
+        private void ToggleMode(Action toggleAction, string label, bool _)
+        {
+            toggleAction();
+            SyncModesFromStatusBar();
+            bool newState = label == "OSNAP" ? StatusBar.IsSnapEnabled
+                : label == "GRID" ? StatusBar.IsGridEnabled
+                : label == "ORTHO" ? StatusBar.IsOrthoEnabled
+                : label == "GRID SNAP" ? StatusBar.IsGridSnapEnabled
+                : label == "POLAR TRACKING" ? StatusBar.IsPolarEnabled
+                : label == "OSNAP TRACKING" ? StatusBar.IsOsnapTrackEnabled
+                : StatusBar.IsDynamicInputEnabled;
+
+            CommandLine.AppendLog(label + ": " + (newState ? "AÇIK" : "KAPALI"));
+        }
+
+        private void RibbonHelperToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressModeSync) return;
+
+            if (sender == RbToggleGrid) StatusBar.IsGridEnabled = RbToggleGrid.IsChecked == true;
+            else if (sender == RbToggleGridSnap) StatusBar.IsGridSnapEnabled = RbToggleGridSnap.IsChecked == true;
+            else if (sender == RbToggleSnap) StatusBar.IsSnapEnabled = RbToggleSnap.IsChecked == true;
+            else if (sender == RbToggleOrtho) StatusBar.IsOrthoEnabled = RbToggleOrtho.IsChecked == true;
+            else if (sender == RbTogglePolar) StatusBar.IsPolarEnabled = RbTogglePolar.IsChecked == true;
+            else if (sender == RbToggleOtrack) StatusBar.IsOsnapTrackEnabled = RbToggleOtrack.IsChecked == true;
+            else if (sender == RbToggleDyn) StatusBar.IsDynamicInputEnabled = RbToggleDyn.IsChecked == true;
+
+            SyncModesFromStatusBar();
+            CanvasHost.Focus();
+        }
+
+        private void SyncModesFromStatusBar()
+        {
+            _renderer.ShowGrid = StatusBar.IsGridEnabled;
+            _editorContext.IsGridSnapEnabled = StatusBar.IsGridSnapEnabled;
+            _snapEngine.IsEnabled = StatusBar.IsSnapEnabled;
+            _snapEngine.ActiveModes = StatusBar.ActiveSnapModes;
+            _editorContext.IsOrthoEnabled = StatusBar.IsOrthoEnabled;
+            _renderer.Tracking.IsPolarEnabled = StatusBar.IsPolarEnabled;
+            _renderer.Tracking.IsOsnapTrackEnabled = StatusBar.IsOsnapTrackEnabled;
+            _editorContext.IsDynamicInputEnabled = StatusBar.IsDynamicInputEnabled;
+            _renderer.DynamicInput.IsEnabled = StatusBar.IsDynamicInputEnabled;
+
+            if (!StatusBar.IsDynamicInputEnabled)
+                _renderer.DynamicInput.ClearCommandPopup();
+
+            _suppressModeSync = true;
+            RbToggleGrid.IsChecked = StatusBar.IsGridEnabled;
+            RbToggleGridSnap.IsChecked = StatusBar.IsGridSnapEnabled;
+            RbToggleSnap.IsChecked = StatusBar.IsSnapEnabled;
+            RbToggleOrtho.IsChecked = StatusBar.IsOrthoEnabled;
+            RbTogglePolar.IsChecked = StatusBar.IsPolarEnabled;
+            RbToggleOtrack.IsChecked = StatusBar.IsOsnapTrackEnabled;
+            RbToggleDyn.IsChecked = StatusBar.IsDynamicInputEnabled;
+            _suppressModeSync = false;
+
+            StatusBar.UpdateCoordinates(_lastHudCursorWorld, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        #endregion
+
+        #region Pano (Clipboard), Seçim & Dosya Eylemleri
+
+        private void CopySelectedToClipboard()
+        {
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 0)
+            {
+                CommandLine.AppendLog("Kopyalanacak seçili nesne yok.");
+                return;
+            }
+            int count = CadClipboard.Copy(selected);
+            CommandLine.AppendLog(count + " nesne panoya kopyalandı (Ctrl+V: İmleçle Yapıştır | Ctrl+Shift+V: Orijinal Konuma Yapıştır).");
+        }
+
+        private void CutSelectedToClipboard()
+        {
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 0)
+            {
+                CommandLine.AppendLog("Kesilecek seçili nesne yok.");
+                return;
+            }
+            int count = CadClipboard.Copy(selected);
+            _document.DeleteSelectedWithUndo();
+            CommandLine.AppendLog(count + " nesne kesildi ve panoya alındı.");
+        }
+
+        private void PasteToOriginalCoordinates()
+        {
+            if (!CadClipboard.HasItems)
+            {
+                CommandLine.AppendLog("Pano boş.");
+                return;
+            }
+            var clones = CadClipboard.GetClonesAtOriginalCoordinates();
+            _document.ClearSelection();
+            foreach (var c in clones) c.IsSelected = true;
+            _document.AddEntitiesWithUndo(clones, "Orijinal Koordinata Yapıştır", applyActiveLayerColor: false);
+            _document.NotifySelectionChanged();
+            CommandLine.AppendLog(clones.Count + " nesne orijinal X,Y koordinatlarına yapıştırıldı.");
+        }
+
+        private void SelectAllEntities()
+        {
+            ActivateTool(_selectionTool);
+            int count = _document.SelectAll();
+            _selectionTool.RefreshGrips();
+            CommandLine.AppendLog("Tüm nesneler seçildi: " + count + " nesne.");
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void ExecuteSelectSimilar()
+        {
+            int count = _document.SelectSimilar();
+            if (count > 0)
+            {
+                _selectionTool.RefreshGrips();
+                CommandLine.AppendLog("Benzer nesneler seçildi (aynı tür ve renk): toplam " + count + " nesne.");
+            }
+            else
+            {
+                CommandLine.AppendLog("Benzerlerini seçmek için önce örnek bir nesne seçin.");
+            }
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void ShowShortcutHelp()
+        {
+            var dlg = new ShortcutHelpDialog { Owner = this };
+            dlg.ShowDialog();
+            CanvasHost.Focus();
+        }
+
+        private void CanvasContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            MenuRepeatLast.Header = string.Format("↻ Son Komutu Tekrarla ({0})", _lastCommandAlias ?? "L");
+            var selected = _document.GetSelectedEntities();
+            MenuEditText.Visibility = (selected.Count == 1 && selected[0] is CadText)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        private void MenuRepeatLast_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias(_lastCommandAlias);
+        private void MenuEditText_Click(object sender, RoutedEventArgs e)
+        {
+            var selText = _document.GetSelectedEntities().OfType<CadText>().FirstOrDefault();
+            if (selText != null)
+                OpenTextInRightPanelEditor(selText);
+        }
+        private void MenuSelectSimilar_Click(object sender, RoutedEventArgs e) => ExecuteSelectSimilar();
+        private void MenuClipboardCopy_Click(object sender, RoutedEventArgs e) => CopySelectedToClipboard();
+        private void MenuClipboardPaste_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("PASTE");
+
+        #endregion
+
+        #region Ribbon Buton Olayları & DXF R2007 Kayıt / Uyarı Akışı
+
+        private void MainRibbonTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (e.Source == MainRibbonTabs && IsLoaded)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => CanvasHost.Focus()));
+            }
+        }
+
+        private void BtnLine_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("L");
+        private void BtnPolyline_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("PL");
+        private void BtnRectangle_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("REC");
+        private void BtnArc_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("A");
+        private void BtnCircle_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("C");
+        private void BtnText_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("T");
+        private void BtnCopy_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("CO");
+        private void BtnDimension_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("DLI");
+
+        private void BtnMove_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("M");
+        private void BtnRotate_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("RO");
+        private void BtnTrim_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("TR");
+        private void BtnExtend_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("EX");
+        private void BtnMirror_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("MI");
+        private void BtnFillet_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("F");
+        private void BtnArray_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("AR");
+        private void BtnOffset_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("O");
+        private void BtnScale_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("SC");
+        private void BtnMatchProp_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("MA");
+        private void BtnBreakAtPoint_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("BR");
+        private void BtnMha_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("MHA");
+        private void BtnExplode_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("X");
+        private void BtnPeditJoin_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("PE");
+        private void BtnTextExplode_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("TXTEXP");
+        private void BtnOverkill_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("OVERKILL");
+        private void BtnContourCheck_Click(object sender, RoutedEventArgs e) => RunContourCheck();
+
+        private void TxtMhaLenHome_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressMhaEvents || TxtMhaLenCnc == null) return;
+            _suppressMhaEvents = true;
+            TxtMhaLenCnc.Text = TxtMhaLenHome.Text;
+            _suppressMhaEvents = false;
+            ApplyMhaLengthFromText(TxtMhaLenHome.Text);
+        }
+
+        private void TxtMhaLenCnc_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressMhaEvents || TxtMhaLenHome == null) return;
+            _suppressMhaEvents = true;
+            TxtMhaLenHome.Text = TxtMhaLenCnc.Text;
+            _suppressMhaEvents = false;
+            ApplyMhaLengthFromText(TxtMhaLenCnc.Text);
+        }
+
+        private void TxtMhaGapHome_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressMhaEvents || TxtMhaGapCnc == null) return;
+            _suppressMhaEvents = true;
+            TxtMhaGapCnc.Text = TxtMhaGapHome.Text;
+            _suppressMhaEvents = false;
+            ApplyMhaGapFromText(TxtMhaGapHome.Text);
+        }
+
+        private void TxtMhaGapCnc_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressMhaEvents || TxtMhaGapHome == null) return;
+            _suppressMhaEvents = true;
+            TxtMhaGapHome.Text = TxtMhaGapCnc.Text;
+            _suppressMhaEvents = false;
+            ApplyMhaGapFromText(TxtMhaGapCnc.Text);
+        }
+
+        private void ApplyMhaLengthFromText(string raw)
+        {
+            if (CommandInputParser.TryParseDouble(raw, out double len) && len >= 0.05 && len <= 100000.0)
+            {
+                MhaTrimmerTool.CurrentLength = len;
+                if (_activeTool is MhaTrimmerTool mha)
+                    mha.RefreshLivePreview();
+            }
+        }
+
+        private void ApplyMhaGapFromText(string raw)
+        {
+            if (CommandInputParser.TryParseDouble(raw, out double gap) && gap >= 0.0001 && gap <= 5000.0)
+            {
+                MhaTrimmerTool.CurrentGap = gap;
+                if (_activeTool is MhaTrimmerTool mha)
+                    mha.RefreshLivePreview();
+            }
+        }
+
+        private void BtnMhaDirectionToggle_Click(object sender, RoutedEventArgs e)
+        {
+            ToggleMhaOrientation();
+            if (_activeTool is MhaTrimmerTool mha)
+                mha.RefreshLivePreview();
+            CanvasHost.Focus();
+        }
+
+        private void ToggleMhaOrientation()
+        {
+            MhaTrimmerTool.CurrentOrientation = MhaTrimmerTool.CurrentOrientation == MhaOrientation.Vertical
+                ? MhaOrientation.Horizontal
+                : MhaOrientation.Vertical;
+            SyncMhaRibbonControlsFromTool();
+        }
+
+        private void SyncMhaRibbonControlsFromTool()
+        {
+            _suppressMhaEvents = true;
+            string lenStr = MhaTrimmerTool.CurrentLength.ToString("0.###", CultureInfo.InvariantCulture);
+            string gapStr = MhaTrimmerTool.CurrentGap.ToString("0.####", CultureInfo.InvariantCulture);
+            if (TxtMhaLenHome != null && !TxtMhaLenHome.IsKeyboardFocused) TxtMhaLenHome.Text = lenStr;
+            if (TxtMhaLenCnc != null && !TxtMhaLenCnc.IsKeyboardFocused) TxtMhaLenCnc.Text = lenStr;
+            if (TxtMhaGapHome != null && !TxtMhaGapHome.IsKeyboardFocused) TxtMhaGapHome.Text = gapStr;
+            if (TxtMhaGapCnc != null && !TxtMhaGapCnc.IsKeyboardFocused) TxtMhaGapCnc.Text = gapStr;
+
+            bool isVert = MhaTrimmerTool.CurrentOrientation == MhaOrientation.Vertical;
+            if (BtnMhaDirHome != null) BtnMhaDirHome.Content = isVert ? "↕ Dikey" : "↔ Yatay";
+            if (BtnMhaDirCnc != null) BtnMhaDirCnc.Content = isVert ? "↕ Yön: Dikey" : "↔ Yön: Yatay";
+            _suppressMhaEvents = false;
+        }
+
+        private void MhaRibbonBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter || e.Key == Key.Escape)
+            {
+                SyncMhaRibbonControlsFromTool();
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+        }
+
+        private void RefreshLayerCombosPreservingSelection()
+        {
+            string activeLayer = _document.ActiveLayerName;
+            _suppressPropertyEvents = true;
+            ActiveLayerCombo.Items.Clear();
+            PropLayerCombo.Items.Clear();
+            foreach (var layer in _document.Layers)
+            {
+                ActiveLayerCombo.Items.Add(CreateLayerComboItem(layer));
+                PropLayerCombo.Items.Add(CreateLayerComboItem(layer));
+            }
+            SelectComboTag(ActiveLayerCombo, activeLayer);
+            _suppressPropertyEvents = false;
+        }
+
+        private void BtnUndo_Click(object sender, RoutedEventArgs e) => PerformUndo();
+        private void BtnRedo_Click(object sender, RoutedEventArgs e) => PerformRedo();
+        private void BtnDelete_Click(object sender, RoutedEventArgs e) => DeleteSelectedEntities();
+        private void BtnZoomExtents_Click(object sender, RoutedEventArgs e) => ZoomExtents();
+        private void BtnZoomSelection_Click(object sender, RoutedEventArgs e) => ZoomToSelection();
+        private void BtnNew_Click(object sender, RoutedEventArgs e) => NewDrawing();
+        private void BtnOpen_Click(object sender, RoutedEventArgs e) => OpenDxfDialog();
+        private void BtnSave_Click(object sender, RoutedEventArgs e) => SaveQuickOrAs(forceSaveAs: false);
+        private void BtnSaveAs_Click(object sender, RoutedEventArgs e) => SaveQuickOrAs(forceSaveAs: true);
+        private void BtnHelp_Click(object sender, RoutedEventArgs e) => ShowShortcutHelp();
+
+        private void SetRightPanelCollapsed(bool collapsed)
+        {
+            _isRightPanelCollapsed = collapsed;
+            if (_isRightPanelCollapsed)
+            {
+                RightPanelColumn.Width = new GridLength(36);
+                RightPanelContent.Visibility = Visibility.Collapsed;
+                RightPanelHeaderText.Visibility = Visibility.Collapsed;
+                BtnToggleRightPanel.Content = "◀";
+            }
+            else
+            {
+                RightPanelColumn.Width = new GridLength(284);
+                RightPanelContent.Visibility = Visibility.Visible;
+                RightPanelHeaderText.Visibility = Visibility.Visible;
+                BtnToggleRightPanel.Content = "▶";
+            }
+        }
+
+        private void BtnToggleRightPanel_Click(object sender, RoutedEventArgs e)
+        {
+            SetRightPanelCollapsed(!_isRightPanelCollapsed);
+            CanvasHost.Focus();
+        }
+
+        private void RunContourCheck()
+        {
+            _renderer.OpenContourMarkers.Clear();
+            var openEndpoints = ContourValidator.FindOpenEndpoints(_document, ContourValidator.DefaultTolerance);
+            _renderer.OpenContourMarkers.AddRange(openEndpoints);
+
+            if (openEndpoints.Count == 0)
+                CommandLine.AppendLog("Kontur Kontrolü: Açık uç bulunmadı (0 açık uç). Çizim SheetCAM kesimine hazır.");
+            else
+                CommandLine.AppendLog(string.Format("Kontur Kontrolü: UYARI — {0} adet açık kontur ucu kırmızı dairelerle işaretlendi (Esc ile gizlenir).", openEndpoints.Count));
+
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void DeleteSelectedEntities()
+        {
+            int count = _document.DeleteSelectedWithUndo();
+            if (count > 0)
+                CommandLine.AppendLog(count + " nesne silindi.");
+            else
+                CommandLine.AppendLog("Silinecek seçili nesne yok.");
+        }
+
+        private void PerformUndo()
+        {
+            CommitPendingLiveTextEdit();
+            string desc = _document.UndoRedo.Undo();
+            if (desc != null)
+                CommandLine.AppendLog("Geri alındı: " + desc);
+            else
+                CommandLine.AppendLog("Geri alınacak işlem yok.");
+        }
+
+        private void PerformRedo()
+        {
+            CommitPendingLiveTextEdit();
+            string desc = _document.UndoRedo.Redo();
+            if (desc != null)
+                CommandLine.AppendLog("İleri alındı: " + desc);
+            else
+                CommandLine.AppendLog("İleri alınacak işlem yok.");
+        }
+
+        private void ZoomExtents()
+        {
+            var extents = _document.GetExtents();
+            _camera.ZoomExtents(extents);
+            StatusBar.UpdateCoordinates(_camera.ScreenToWorld(new SKPoint((float)(_camera.ViewportWidth * 0.5), (float)(_camera.ViewportHeight * 0.5))), _camera.ZoomScale, _camera.GetDecadeGridStep());
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void ZoomToSelection()
+        {
+            var selExtents = _document.GetSelectedExtents();
+            if (selExtents.IsEmpty)
+            {
+                CommandLine.AppendLog("Seçime odaklanmak için önce en az bir nesne seçin.");
+                return;
+            }
+            _camera.ZoomExtents(selExtents, paddingPixels: 80.0);
+            StatusBar.UpdateCoordinates(selExtents.Center, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private bool PromptSaveIfModified()
+        {
+            CommitPendingLiveTextEdit();
+            if (!_document.IsModified || _document.Entities.Count == 0)
+                return true;
+
+            var res = MessageBox.Show(
+                this,
+                "Değişiklikler kaydedilsin mi?",
+                "NMDRAW — Kaydedilmemiş Değişiklikler",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (res == MessageBoxResult.Cancel)
+                return false;
+
+            if (res == MessageBoxResult.Yes)
+                return SaveQuickOrAs(forceSaveAs: false);
+
+            return true;
+        }
+
+        private void Window_Closing(object sender, CancelEventArgs e)
+        {
+            if (!PromptSaveIfModified())
+                e.Cancel = true;
+        }
+
+        private void NewDrawing()
+        {
+            if (!PromptSaveIfModified())
+                return;
+
+            _document.ClearAll();
+            PopulateRibbonAndPropertySelectors();
+            _camera.ResetView();
+            ActivateTool(_selectionTool);
+            UpdateWindowTitle();
+            UpdateSelectionStatusSummary();
+            CommandLine.AppendLog("Yeni çizim oluşturuldu.");
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void OpenDxfDialog()
+        {
+            if (!PromptSaveIfModified())
+                return;
+
+            var dlg = new OpenFileDialog
+            {
+                Title = "DXF Dosyası Aç",
+                Filter = "AutoCAD DXF Dosyası (*.dxf)|*.dxf|Tüm Dosyalar (*.*)|*.*",
+                DefaultExt = ".dxf"
+            };
+
+            if (dlg.ShowDialog(this) != true)
+                return;
+
+            try
+            {
+                var report = _dxfService.LoadWithReport(dlg.FileName, _document);
+                PopulateRibbonAndPropertySelectors();
+                ActivateTool(_selectionTool);
+                ZoomExtents();
+                UpdateWindowTitle();
+                CommandLine.AppendLog(report.FormatSummary(Path.GetFileName(dlg.FileName)));
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "DXF okuma hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private bool SaveQuickOrAs(bool forceSaveAs)
+        {
+            CommitPendingLiveTextEdit();
+            string targetPath = _document.CurrentFilePath;
+
+            if (forceSaveAs || string.IsNullOrWhiteSpace(targetPath))
+            {
+                var dlg = new SaveFileDialog
+                {
+                    Title = "DXF R2007 (AutoCAD 2007 — SheetCAM Uyumlu) Kaydet",
+                    Filter = "AutoCAD 2007 DXF (*.dxf)|*.dxf",
+                    DefaultExt = ".dxf",
+                    FileName = !string.IsNullOrEmpty(_document.CurrentFilePath)
+                        ? Path.GetFileName(_document.CurrentFilePath)
+                        : "nmdraw_kesim.dxf"
+                };
+
+                if (dlg.ShowDialog(this) != true)
+                    return false;
+
+                targetPath = dlg.FileName;
+            }
+
+            try
+            {
+                var openPts = ContourValidator.FindOpenEndpoints(_document, ContourValidator.DefaultTolerance);
+                _renderer.OpenContourMarkers.Clear();
+                if (openPts.Count > 0)
+                    _renderer.OpenContourMarkers.AddRange(openPts);
+
+                _dxfService.SaveR2007(targetPath, _document);
+                UpdateWindowTitle();
+                SkiaCanvas.InvalidateVisual();
+
+                string openInfo = openPts.Count > 0
+                    ? string.Format(" (UYARI: {0} açık kontur ucu kırmızı daireyle işaretlendi!)", openPts.Count)
+                    : " (Tüm konturlar kapalı — SheetCAM hazır)";
+                CommandLine.AppendLog("DXF R2007 kaydedildi: " + Path.GetFileName(targetPath) + openInfo);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "DXF kaydetme hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+        }
+
+        private void UpdateUndoRedoButtons()
+        {
+            BtnUndo.IsEnabled = _document.UndoRedo.CanUndo;
+            BtnRedo.IsEnabled = _document.UndoRedo.CanRedo;
+        }
+
+        private void UpdateWindowTitle()
+        {
+            string file = string.IsNullOrEmpty(_document.CurrentFilePath)
+                ? "kesim_plani.dxf"
+                : Path.GetFileName(_document.CurrentFilePath);
+            string dirty = _document.IsModified ? "*" : "";
+            Title = string.Format("NMDRAW - {0}{1}", file, dirty);
+        }
+
+        private void UpdateSelectionStatusSummary()
+        {
+            _document.ComputeSelectionSummary(out int selCount, out BoundingBox2D bounds, out double totalLen);
+            StatusBar.UpdateSelectionSummary(selCount, bounds, totalLen);
+        }
+
+        private void UpdateDocumentSummary()
+        {
+            int lines = _document.Entities.OfType<CadLine>().Count();
+            int polys = _document.Entities.OfType<CadPolyline>().Count();
+            int circles = _document.Entities.OfType<CadCircle>().Count();
+            int arcs = _document.Entities.OfType<CadArc>().Count();
+            int dims = _document.Entities.OfType<CadDimension>().Count();
+            int texts = _document.Entities.OfType<CadText>().Count();
+
+            DocSummaryText.Text = string.Format(
+                "Toplam Nesne : {0}\nLine         : {1}\nPolyline     : {2}\nCircle       : {3}\nArc          : {4}\nDimension    : {5}\nText         : {6}",
+                _document.Entities.Count,
+                lines,
+                polys,
+                circles,
+                arcs,
+                dims,
+                texts);
+        }
+
+        #endregion
+
+        #region Tam Etkileşimli Sağ Özellikler Paneli (Canlı Metin & Geometrik Düzenleme)
+
+        private void OpenTextInRightPanelEditor(CadText txt)
+        {
+            if (txt == null) return;
+            if (_isRightPanelCollapsed)
+                SetRightPanelCollapsed(false);
+
+            if (_panelBoundEntity != txt)
+                RefreshPropertiesPanel();
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+            {
+                if (_propInputs.TryGetValue("Text", out TextBox tb))
+                {
+                    tb.Focus();
+                    Keyboard.Focus(tb);
+                    tb.SelectAll();
+                }
+            }));
+        }
+
+        private void RefreshPropertiesPanel()
+        {
+            CommitPendingLiveTextEdit();
+
+            _suppressPropertyEvents = true;
+            PropEditableFieldsPanel.Children.Clear();
+            _propInputs.Clear();
+            _propReadOnlyLabels.Clear();
+            _propFontCombo = null;
+            _propBoldToggle = null;
+            _propItalicToggle = null;
+            _panelBoundEntity = null;
+            _liveEditTarget = null;
+            BtnApplyNumericProps.Visibility = Visibility.Collapsed;
+            PropPolylineClosedCheck.Visibility = Visibility.Collapsed;
+
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 0)
+            {
+                PropSelectionTitle.Text = "Seçili Nesne Yok";
+                PropCommonPanel.Visibility = Visibility.Collapsed;
+                _suppressPropertyEvents = false;
+                return;
+            }
+
+            PropCommonPanel.Visibility = Visibility.Visible;
+            SelectComboTag(PropLayerCombo, selected[0].Layer);
+            SelectComboColor(PropColorCombo, selected[0].Color);
+            SelectComboTag(PropLineTypeCombo, selected[0].LineType ?? "Continuous");
+
+            if (selected.Count > 1)
+            {
+                PropSelectionTitle.Text = string.Format("Çoklu Seçim ({0} nesne)", selected.Count);
+                AddReadOnlyRow("SelectedCount", "Seçili Adet", selected.Count.ToString(CultureInfo.InvariantCulture));
+                _suppressPropertyEvents = false;
+                return;
+            }
+
+            var entity = selected[0];
+            _panelBoundEntity = entity;
+            PropSelectionTitle.Text = entity.EntityTypeName;
+
+            switch (entity)
+            {
+                case CadText text:
+                    _liveEditTarget = text;
+                    _liveEditOriginalText = text.Text ?? string.Empty;
+                    _hasUncommittedLiveTextChange = false;
+
+                    AddLiveTextContentRow(text);
+                    AddTextFontFamilyRow(text);
+                    AddTextStyleButtonsRow(text);
+                    AddEditableRow("Height", "Yükseklik (mm)", Fmt3(text.Height));
+                    AddEditableRow("LetterSpacing", "Harf Aralığı", Fmt2(text.LetterSpacing));
+                    AddEditableRow("Rotation", "Dönüş Açısı (°)", Fmt2(text.Rotation));
+                    AddEditableRow("PosX", "Konum X", Fmt3(text.Position.X));
+                    AddEditableRow("PosY", "Konum Y", Fmt3(text.Position.Y));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+
+                case CadLine line:
+                    AddEditableRow("StartX", "Başlangıç X", Fmt3(line.Start.X));
+                    AddEditableRow("StartY", "Başlangıç Y", Fmt3(line.Start.Y));
+                    AddEditableRow("EndX", "Bitiş X", Fmt3(line.End.X));
+                    AddEditableRow("EndY", "Bitiş Y", Fmt3(line.End.Y));
+                    AddEditableRow("Length", "Uzunluk (mm)", Fmt3(line.Length));
+                    AddEditableRow("Angle", "Açı (°)", Fmt2(line.AngleDegrees));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+
+                case CadCircle circle:
+                    AddEditableRow("CenterX", "Merkez X", Fmt3(circle.Center.X));
+                    AddEditableRow("CenterY", "Merkez Y", Fmt3(circle.Center.Y));
+                    AddEditableRow("Radius", "Yarıçap (R)", Fmt3(circle.Radius));
+                    AddEditableRow("Diameter", "Çap (D)", Fmt3(circle.Diameter));
+                    AddReadOnlyRow("Circumference", "Çevre", Fmt3(circle.Circumference) + " mm");
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+
+                case CadArc arc:
+                    AddEditableRow("CenterX", "Merkez X", Fmt3(arc.Center.X));
+                    AddEditableRow("CenterY", "Merkez Y", Fmt3(arc.Center.Y));
+                    AddEditableRow("Radius", "Yarıçap (R)", Fmt3(arc.Radius));
+                    AddEditableRow("StartAngle", "Başlangıç ∠", Fmt2(arc.StartAngle));
+                    AddEditableRow("EndAngle", "Bitiş ∠", Fmt2(arc.EndAngle));
+                    AddReadOnlyRow("ArcLength", "Yay Boyu", Fmt3(arc.ArcLength) + " mm");
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+
+                case CadPolyline poly:
+                    AddReadOnlyRow("VertexCount", "Köşe Sayısı", poly.Vertices.Count.ToString(CultureInfo.InvariantCulture));
+                    AddReadOnlyRow("TotalLength", "Toplam Uzunluk", Fmt3(poly.TotalLength) + " mm");
+                    if (poly.Vertices.Count > 0)
+                    {
+                        AddEditableRow("Vertex0X", "1. Köşe X", Fmt3(poly.Vertices[0].Position.X));
+                        AddEditableRow("Vertex0Y", "1. Köşe Y", Fmt3(poly.Vertices[0].Position.Y));
+                        BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    }
+                    PropPolylineClosedCheck.IsChecked = poly.IsClosed;
+                    PropPolylineClosedCheck.Visibility = Visibility.Visible;
+                    break;
+
+                case CadDimension dim:
+                    AddReadOnlyRow("MeasuredLen", "Ölçü (mm)", Fmt3(dim.MeasuredLength));
+                    AddReadOnlyRow("Alignment", "Hizalama", dim.IsVertical ? "Dikey (90°)" : "Yatay (0°)");
+                    AddEditableRow("DimTextHeight", "Yazı Boyutu", Fmt2(dim.TextHeight));
+                    AddEditableRow("DimArrowSize", "Ok Boyutu", Fmt2(dim.ArrowSize));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+            }
+
+            _suppressPropertyEvents = false;
+        }
+
+        private void SyncPropertyControlsFromEntity(CadEntity entity)
+        {
+            if (entity == null) return;
+            _suppressPropertyEvents = true;
+
+            SelectComboTag(PropLayerCombo, entity.Layer);
+            SelectComboColor(PropColorCombo, entity.Color);
+            SelectComboTag(PropLineTypeCombo, entity.LineType ?? "Continuous");
+
+            switch (entity)
+            {
+                case CadText txt:
+                    SetTextBoxIfUnfocused("Text", txt.Text ?? string.Empty);
+                    SetTextBoxIfUnfocused("Height", Fmt3(txt.Height));
+                    SetTextBoxIfUnfocused("LetterSpacing", Fmt2(txt.LetterSpacing));
+                    SetTextBoxIfUnfocused("Rotation", Fmt2(txt.Rotation));
+                    SetTextBoxIfUnfocused("PosX", Fmt3(txt.Position.X));
+                    SetTextBoxIfUnfocused("PosY", Fmt3(txt.Position.Y));
+                    if (_propFontCombo != null)
+                        _propFontCombo.SelectedItem = FindMatchingFontItem(txt.FontFamily);
+                    if (_propBoldToggle != null)
+                        _propBoldToggle.IsChecked = txt.IsBold;
+                    if (_propItalicToggle != null)
+                        _propItalicToggle.IsChecked = txt.IsItalic;
+                    break;
+
+                case CadLine line:
+                    SetTextBoxIfUnfocused("StartX", Fmt3(line.Start.X));
+                    SetTextBoxIfUnfocused("StartY", Fmt3(line.Start.Y));
+                    SetTextBoxIfUnfocused("EndX", Fmt3(line.End.X));
+                    SetTextBoxIfUnfocused("EndY", Fmt3(line.End.Y));
+                    SetTextBoxIfUnfocused("Length", Fmt3(line.Length));
+                    SetTextBoxIfUnfocused("Angle", Fmt2(line.AngleDegrees));
+                    break;
+
+                case CadCircle circle:
+                    SetTextBoxIfUnfocused("CenterX", Fmt3(circle.Center.X));
+                    SetTextBoxIfUnfocused("CenterY", Fmt3(circle.Center.Y));
+                    SetTextBoxIfUnfocused("Radius", Fmt3(circle.Radius));
+                    SetTextBoxIfUnfocused("Diameter", Fmt3(circle.Diameter));
+                    SetReadOnlyLabel("Circumference", Fmt3(circle.Circumference) + " mm");
+                    break;
+
+                case CadArc arc:
+                    SetTextBoxIfUnfocused("CenterX", Fmt3(arc.Center.X));
+                    SetTextBoxIfUnfocused("CenterY", Fmt3(arc.Center.Y));
+                    SetTextBoxIfUnfocused("Radius", Fmt3(arc.Radius));
+                    SetTextBoxIfUnfocused("StartAngle", Fmt2(arc.StartAngle));
+                    SetTextBoxIfUnfocused("EndAngle", Fmt2(arc.EndAngle));
+                    SetReadOnlyLabel("ArcLength", Fmt3(arc.ArcLength) + " mm");
+                    break;
+
+                case CadPolyline poly:
+                    SetReadOnlyLabel("VertexCount", poly.Vertices.Count.ToString(CultureInfo.InvariantCulture));
+                    SetReadOnlyLabel("TotalLength", Fmt3(poly.TotalLength) + " mm");
+                    if (poly.Vertices.Count > 0)
+                    {
+                        SetTextBoxIfUnfocused("Vertex0X", Fmt3(poly.Vertices[0].Position.X));
+                        SetTextBoxIfUnfocused("Vertex0Y", Fmt3(poly.Vertices[0].Position.Y));
+                    }
+                    PropPolylineClosedCheck.IsChecked = poly.IsClosed;
+                    break;
+
+                case CadDimension dim:
+                    SetReadOnlyLabel("MeasuredLen", Fmt3(dim.MeasuredLength));
+                    SetTextBoxIfUnfocused("DimTextHeight", Fmt2(dim.TextHeight));
+                    SetTextBoxIfUnfocused("DimArrowSize", Fmt2(dim.ArrowSize));
+                    break;
+            }
+
+            _suppressPropertyEvents = false;
+        }
+
+        private void SetTextBoxIfUnfocused(string key, string text)
+        {
+            if (_propInputs.TryGetValue(key, out TextBox tb) && !tb.IsKeyboardFocused)
+                tb.Text = text;
+        }
+
+        private void SetReadOnlyLabel(string key, string text)
+        {
+            if (_propReadOnlyLabels.TryGetValue(key, out TextBlock lbl))
+                lbl.Text = text;
+        }
+
+        private void AddLiveTextContentRow(CadText textEntity)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 4) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Metin İçeriği",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x33, 0xCC, 0xFF)),
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var tb = new TextBox
+            {
+                Text = textEntity.Text ?? string.Empty,
+                Style = (Style)Application.Current.FindResource("DarkInputBoxStyle"),
+                FontFamily = new FontFamily("Segoe UI"),
+                FontSize = 12,
+                Tag = "Text"
+            };
+
+            tb.GotKeyboardFocus += (s, e) =>
+            {
+                if (_liveEditTarget == textEntity && !_hasUncommittedLiveTextChange)
+                    _liveEditOriginalText = textEntity.Text ?? string.Empty;
+            };
+
+            tb.TextChanged += (s, e) =>
+            {
+                if (_suppressPropertyEvents || _liveEditTarget != textEntity) return;
+                textEntity.Text = tb.Text;
+                _hasUncommittedLiveTextChange = true;
+                SkiaCanvas.InvalidateVisual();
+            };
+
+            tb.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    CommitPendingLiveTextEdit();
+                    CanvasHost.Focus();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Escape)
+                {
+                    RevertPendingLiveTextEdit();
+                    CanvasHost.Focus();
+                    e.Handled = true;
+                }
+            };
+
+            tb.LostFocus += (s, e) => CommitPendingLiveTextEdit();
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(tb, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(tb);
+
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propInputs["Text"] = tb;
+        }
+
+        private void CommitPendingLiveTextEdit()
+        {
+            if (!_hasUncommittedLiveTextChange || _liveEditTarget == null)
+                return;
+
+            var target = _liveEditTarget;
+            string oldVal = _liveEditOriginalText ?? string.Empty;
+            string newVal = target.Text ?? string.Empty;
+
+            if (string.IsNullOrWhiteSpace(newVal))
+            {
+                newVal = string.IsNullOrWhiteSpace(oldVal) ? "METIN" : oldVal;
+                target.Text = newVal;
+                if (_propInputs.TryGetValue("Text", out TextBox tb))
+                {
+                    _suppressPropertyEvents = true;
+                    tb.Text = newVal;
+                    _suppressPropertyEvents = false;
+                }
+            }
+
+            _hasUncommittedLiveTextChange = false;
+            _liveEditOriginalText = newVal;
+
+            if (string.Equals(oldVal, newVal, StringComparison.Ordinal))
+            {
+                SkiaCanvas.InvalidateVisual();
+                return;
+            }
+
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    "Metin Düzenle",
+                    () => target.Text = newVal,
+                    () => target.Text = oldVal));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+        }
+
+        private void RevertPendingLiveTextEdit()
+        {
+            if (!_hasUncommittedLiveTextChange || _liveEditTarget == null)
+                return;
+
+            string orig = _liveEditOriginalText ?? string.Empty;
+            _liveEditTarget.Text = orig;
+            _hasUncommittedLiveTextChange = false;
+
+            if (_propInputs.TryGetValue("Text", out TextBox tb))
+            {
+                _suppressPropertyEvents = true;
+                tb.Text = orig;
+                _suppressPropertyEvents = false;
+            }
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private static string FindMatchingFontItem(string fontName)
+        {
+            var fonts = GetSystemFontNames();
+            string match = fonts.FirstOrDefault(f => string.Equals(f, fontName, StringComparison.OrdinalIgnoreCase));
+            return match ?? (fonts.FirstOrDefault(f => string.Equals(f, "Arial", StringComparison.OrdinalIgnoreCase)) ?? fonts.FirstOrDefault());
+        }
+
+        private void AddTextFontFamilyRow(CadText textEntity)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Yazı Tipi",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var combo = new ComboBox
+            {
+                Height = 25,
+                Focusable = false,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ItemsSource = GetSystemFontNames(),
+                SelectedItem = FindMatchingFontItem(textEntity.FontFamily)
+            };
+
+            combo.SelectionChanged += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                string newFont = combo.SelectedItem as string;
+                if (string.IsNullOrWhiteSpace(newFont) || string.Equals(newFont, textEntity.FontFamily, StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                CommitPendingLiveTextEdit();
+                string oldFont = textEntity.FontFamily;
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "Yazı Tipi Değiştir",
+                        () => textEntity.FontFamily = newFont,
+                        () => textEntity.FontFamily = oldFont));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                CanvasHost.Focus();
+            };
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(combo, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(combo);
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propFontCombo = combo;
+        }
+
+        private void AddTextStyleButtonsRow(CadText textEntity)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 4) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Yazı Stili",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal };
+
+            var btnBold = new ToggleButton
+            {
+                Content = "B",
+                FontWeight = FontWeights.Bold,
+                ToolTip = "Kalın (Bold)",
+                IsChecked = textEntity.IsBold,
+                Style = (Style)Application.Current.FindResource("MiniStyleToggleStyle")
+            };
+
+            var btnItalic = new ToggleButton
+            {
+                Content = "I",
+                FontStyle = FontStyles.Italic,
+                FontFamily = new FontFamily("Georgia"),
+                FontWeight = FontWeights.Bold,
+                ToolTip = "İtalik (Italic)",
+                IsChecked = textEntity.IsItalic,
+                Style = (Style)Application.Current.FindResource("MiniStyleToggleStyle")
+            };
+
+            btnBold.Click += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                CommitPendingLiveTextEdit();
+                bool targetBold = btnBold.IsChecked == true;
+                bool oldBold = textEntity.IsBold;
+                if (targetBold == oldBold) return;
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "Kalın (Bold) Değiştir",
+                        () => textEntity.IsBold = targetBold,
+                        () => textEntity.IsBold = oldBold));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                CanvasHost.Focus();
+            };
+
+            btnItalic.Click += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                CommitPendingLiveTextEdit();
+                bool targetItalic = btnItalic.IsChecked == true;
+                bool oldItalic = textEntity.IsItalic;
+                if (targetItalic == oldItalic) return;
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "İtalik (Italic) Değiştir",
+                        () => textEntity.IsItalic = targetItalic,
+                        () => textEntity.IsItalic = oldItalic));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                CanvasHost.Focus();
+            };
+
+            btnRow.Children.Add(btnBold);
+            btnRow.Children.Add(btnItalic);
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(btnRow, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(btnRow);
+            PropEditableFieldsPanel.Children.Add(grid);
+
+            _propBoldToggle = btnBold;
+            _propItalicToggle = btnItalic;
+        }
+
+        private void AddReadOnlyRow(string key, string label, string value)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = label,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var val = new TextBlock
+            {
+                Text = value,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11.5,
+                TextAlignment = TextAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(val, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(val);
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propReadOnlyLabels[key] = val;
+        }
+
+        private void AddEditableRow(string key, string label, string initialValue)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = label,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var tb = new TextBox
+            {
+                Text = initialValue,
+                Style = (Style)Application.Current.FindResource("DarkInputBoxStyle"),
+                Tag = key
+            };
+            tb.PreviewKeyDown += EditablePropertyBox_PreviewKeyDown;
+            tb.LostFocus += EditablePropertyBox_LostFocus;
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(tb, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(tb);
+
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propInputs[key] = tb;
+        }
+
+        private void EditablePropertyBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                ApplyNumericProperties((sender as TextBox)?.Tag as string);
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                if (_panelBoundEntity != null)
+                    SyncPropertyControlsFromEntity(_panelBoundEntity);
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+        }
+
+        private void EditablePropertyBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            ApplyNumericProperties((sender as TextBox)?.Tag as string);
+        }
+
+        private void BtnApplyNumericProps_Click(object sender, RoutedEventArgs e)
+        {
+            CommitPendingLiveTextEdit();
+            ApplyNumericProperties(null);
+            CanvasHost.Focus();
+        }
+
+        private bool TryGetInputDouble(string key, out double val)
+        {
+            val = 0.0;
+            return _propInputs.TryGetValue(key, out TextBox tb) && CommandInputParser.TryParseDouble(tb.Text, out val);
+        }
+
+        private static void CopyEntityStateInPlace(CadEntity target, CadEntity source)
+        {
+            switch (target)
+            {
+                case CadLine tl when source is CadLine sl:
+                    tl.Start = sl.Start;
+                    tl.End = sl.End;
+                    break;
+
+                case CadCircle tc when source is CadCircle sc:
+                    tc.Center = sc.Center;
+                    tc.Radius = sc.Radius;
+                    break;
+
+                case CadArc ta when source is CadArc sa:
+                    ta.Center = sa.Center;
+                    ta.Radius = sa.Radius;
+                    ta.StartAngle = sa.StartAngle;
+                    ta.EndAngle = sa.EndAngle;
+                    break;
+
+                case CadPolyline tp when source is CadPolyline sp:
+                    tp.IsClosed = sp.IsClosed;
+                    tp.Vertices.Clear();
+                    tp.Vertices.AddRange(sp.Vertices);
+                    break;
+
+                case CadText tt when source is CadText st:
+                    tt.Position = st.Position;
+                    tt.Text = st.Text;
+                    tt.FontFamily = st.FontFamily;
+                    tt.Height = st.Height;
+                    tt.IsBold = st.IsBold;
+                    tt.IsItalic = st.IsItalic;
+                    tt.Rotation = st.Rotation;
+                    tt.LetterSpacing = st.LetterSpacing;
+                    break;
+
+                case CadDimension td when source is CadDimension sd:
+                    td.FirstPoint = sd.FirstPoint;
+                    td.SecondPoint = sd.SecondPoint;
+                    td.DimensionLinePoint = sd.DimensionLinePoint;
+                    td.IsVertical = sd.IsVertical;
+                    td.TextHeight = sd.TextHeight;
+                    td.ArrowSize = sd.ArrowSize;
+                    break;
+            }
+        }
+
+        private void ApplyNumericProperties(string editedFieldKey)
+        {
+            if (_isApplyingInlinePropertyEdit) return;
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count != 1) return;
+
+            CadEntity orig = selected[0];
+            if (_panelBoundEntity != orig) return;
+
+            CadEntity beforeState = orig.Clone();
+            CadEntity afterState = orig.Clone();
+            bool hasChange = false;
+
+            switch (afterState)
+            {
+                case CadLine line:
+                    if (TryGetInputDouble("StartX", out double sx) &&
+                        TryGetInputDouble("StartY", out double sy) &&
+                        TryGetInputDouble("EndX", out double ex) &&
+                        TryGetInputDouble("EndY", out double ey))
+                    {
+                        Point2D newStart = new Point2D(sx, sy);
+                        Point2D newEnd = new Point2D(ex, ey);
+
+                        // Uzunluk değiştiyse Başlangıç noktasını ve açıyı sabit tutarak Bitiş noktasını uzat/kısalt!
+                        if (string.Equals(editedFieldKey, "Length", StringComparison.OrdinalIgnoreCase) &&
+                            TryGetInputDouble("Length", out double fixedLen) && fixedLen > 1e-7)
+                        {
+                            newEnd = Point2D.Polar(line.Start, fixedLen, line.AngleDegrees);
+                            newStart = line.Start;
+                        }
+                        else if (string.Equals(editedFieldKey, "Angle", StringComparison.OrdinalIgnoreCase) &&
+                                 TryGetInputDouble("Angle", out double fixedAng))
+                        {
+                            newEnd = Point2D.Polar(line.Start, line.Length, fixedAng);
+                            newStart = line.Start;
+                        }
+                        else if (editedFieldKey == null &&
+                                 newStart.DistanceTo(line.Start) <= 1e-6 &&
+                                 newEnd.DistanceTo(line.End) <= 1e-6 &&
+                                 TryGetInputDouble("Length", out double altLen) && altLen > 1e-7 &&
+                                 TryGetInputDouble("Angle", out double altAng) &&
+                                 (Math.Abs(altLen - line.Length) > 1e-5 || Math.Abs(altAng - line.AngleDegrees) > 1e-3))
+                        {
+                            newEnd = Point2D.Polar(newStart, altLen, altAng);
+                        }
+
+                        if (newStart.DistanceTo(newEnd) > 1e-7 &&
+                            (newStart.DistanceTo(line.Start) > 1e-6 || newEnd.DistanceTo(line.End) > 1e-6))
+                        {
+                            line.Start = newStart;
+                            line.End = newEnd;
+                            hasChange = true;
+                        }
+                    }
+                    break;
+
+                case CadCircle circle:
+                    if (TryGetInputDouble("CenterX", out double cx) &&
+                        TryGetInputDouble("CenterY", out double cy))
+                    {
+                        Point2D newCenter = new Point2D(cx, cy);
+                        double newRadius = circle.Radius;
+
+                        if (string.Equals(editedFieldKey, "Diameter", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (TryGetInputDouble("Diameter", out double cd) && cd > 1e-7)
+                                newRadius = cd * 0.5;
+                        }
+                        else if (string.Equals(editedFieldKey, "Radius", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (TryGetInputDouble("Radius", out double cr) && cr > 1e-7)
+                                newRadius = cr;
+                        }
+                        else
+                        {
+                            if (TryGetInputDouble("Diameter", out double cd) && cd > 1e-7 && Math.Abs(cd - circle.Diameter) > 1e-5)
+                                newRadius = cd * 0.5;
+                            else if (TryGetInputDouble("Radius", out double cr) && cr > 1e-7)
+                                newRadius = cr;
+                        }
+
+                        if (newRadius > 1e-7 &&
+                            (newCenter.DistanceTo(circle.Center) > 1e-6 || Math.Abs(newRadius - circle.Radius) > 1e-6))
+                        {
+                            circle.Center = newCenter;
+                            circle.Radius = newRadius;
+                            hasChange = true;
+                        }
+                    }
+                    break;
+
+                case CadArc arc:
+                    if (TryGetInputDouble("CenterX", out double acx) &&
+                        TryGetInputDouble("CenterY", out double acy) &&
+                        TryGetInputDouble("Radius", out double ar) && ar > 1e-7 &&
+                        TryGetInputDouble("StartAngle", out double sa) &&
+                        TryGetInputDouble("EndAngle", out double ea))
+                    {
+                        Point2D newCenter = new Point2D(acx, acy);
+                        double normSa = GeometryMath.NormalizeAngleDegrees(sa);
+                        double normEa = GeometryMath.NormalizeAngleDegrees(ea);
+
+                        if (newCenter.DistanceTo(arc.Center) > 1e-6 ||
+                            Math.Abs(ar - arc.Radius) > 1e-6 ||
+                            Math.Abs(normSa - arc.StartAngle) > 1e-4 ||
+                            Math.Abs(normEa - arc.EndAngle) > 1e-4)
+                        {
+                            arc.Center = newCenter;
+                            arc.Radius = ar;
+                            arc.StartAngle = normSa;
+                            arc.EndAngle = normEa;
+                            hasChange = true;
+                        }
+                    }
+                    break;
+
+                case CadPolyline poly:
+                    if (poly.Vertices.Count > 0 &&
+                        TryGetInputDouble("Vertex0X", out double v0x) &&
+                        TryGetInputDouble("Vertex0Y", out double v0y))
+                    {
+                        Point2D oldV0 = poly.Vertices[0].Position;
+                        double dx = v0x - oldV0.X;
+                        double dy = v0y - oldV0.Y;
+                        if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6)
+                        {
+                            EntityTransformService.TranslateInPlace(poly, dx, dy);
+                            hasChange = true;
+                        }
+                    }
+                    break;
+
+                case CadText txt:
+                    if (TryGetInputDouble("PosX", out double tx) &&
+                        TryGetInputDouble("PosY", out double ty) &&
+                        TryGetInputDouble("Height", out double th) && th > 0.05 &&
+                        TryGetInputDouble("LetterSpacing", out double ls) && ls >= 0.2 && ls <= 5.0 &&
+                        TryGetInputDouble("Rotation", out double tr))
+                    {
+                        Point2D newPos = new Point2D(tx, ty);
+                        if (newPos.DistanceTo(txt.Position) > 1e-6 ||
+                            Math.Abs(th - txt.Height) > 1e-5 ||
+                            Math.Abs(ls - txt.LetterSpacing) > 1e-4 ||
+                            Math.Abs(tr - txt.Rotation) > 1e-4)
+                        {
+                            txt.Position = newPos;
+                            txt.Height = th;
+                            txt.LetterSpacing = ls;
+                            txt.Rotation = tr;
+                            hasChange = true;
+                        }
+                    }
+                    break;
+
+                case CadDimension dim:
+                    if (TryGetInputDouble("DimTextHeight", out double dth) && dth > 0.1 &&
+                        TryGetInputDouble("DimArrowSize", out double das) && das > 0.1)
+                    {
+                        if (Math.Abs(dth - dim.TextHeight) > 1e-4 || Math.Abs(das - dim.ArrowSize) > 1e-4)
+                        {
+                            dim.TextHeight = dth;
+                            dim.ArrowSize = das;
+                            DimensionTool.DefaultTextHeight = dth;
+                            DimensionTool.DefaultArrowSize = das;
+                            hasChange = true;
+                        }
+                    }
+                    break;
+            }
+
+            if (!hasChange)
+            {
+                SyncPropertyControlsFromEntity(orig);
+                return;
+            }
+
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    "Özellik Düzenle",
+                    () => CopyEntityStateInPlace(orig, afterState),
+                    () => CopyEntityStateInPlace(orig, beforeState)));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+            SyncPropertyControlsFromEntity(orig);
+        }
+
+        private static string Fmt3(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
+        private static string Fmt2(double v) => v.ToString("F2", CultureInfo.InvariantCulture);
+
+        private static void SelectComboTag(ComboBox combo, string tagValue)
+        {
+            for (int i = 0; i < combo.Items.Count; i++)
+            {
+                if (combo.Items[i] is ComboBoxItem item &&
+                    string.Equals(item.Tag as string, tagValue, StringComparison.OrdinalIgnoreCase))
+                {
+                    combo.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (combo.Items.Count > 0)
+                combo.SelectedIndex = 0;
+        }
+
+        private static void SelectComboColor(ComboBox combo, CadColor color)
+        {
+            for (int i = 0; i < combo.Items.Count; i++)
+            {
+                if (combo.Items[i] is ComboBoxItem item && item.Tag is CadColor c && c.Equals(color))
+                {
+                    combo.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (combo.Items.Count > 0)
+                combo.SelectedIndex = 0;
+        }
+
+        private void PropLayerCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (!(PropLayerCombo.SelectedItem is ComboBoxItem item) || !(item.Tag is string newLayer))
+                return;
+
+            CommitPendingLiveTextEdit();
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 0) return;
+
+            var oldLayers = selected.Select(s => s.Layer).ToList();
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    "Katman Değiştir",
+                    () => { foreach (var ent in selected) ent.Layer = newLayer; },
+                    () => { for (int i = 0; i < selected.Count; i++) selected[i].Layer = oldLayers[i]; }));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+        }
+
+        private void PropColorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (!(PropColorCombo.SelectedItem is ComboBoxItem item) || !(item.Tag is CadColor newColor))
+                return;
+
+            CommitPendingLiveTextEdit();
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 0) return;
+
+            var oldColors = selected.Select(s => s.Color).ToList();
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    "Renk Değiştir",
+                    () => { foreach (var ent in selected) ent.Color = newColor; },
+                    () => { for (int i = 0; i < selected.Count; i++) selected[i].Color = oldColors[i]; }));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+        }
+
+        private void PropLineTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (!(PropLineTypeCombo.SelectedItem is ComboBoxItem item) || !(item.Tag is string newLt))
+                return;
+
+            CommitPendingLiveTextEdit();
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 0) return;
+
+            var oldLts = selected.Select(s => s.LineType).ToList();
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    "Çizgi Tipi Değiştir",
+                    () => { foreach (var ent in selected) ent.LineType = newLt; },
+                    () => { for (int i = 0; i < selected.Count; i++) selected[i].LineType = oldLts[i]; }));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+        }
+
+        private void PropPolylineClosedCheck_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            var selected = _document.GetSelectedEntities();
+            if (selected.Count == 1 && selected[0] is CadPolyline poly)
+            {
+                bool targetClosed = PropPolylineClosedCheck.IsChecked == true;
+                bool oldClosed = poly.IsClosed;
+                if (targetClosed == oldClosed) return;
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "Polyline Kapat/Aç",
+                        () => poly.IsClosed = targetClosed,
+                        () => poly.IsClosed = oldClosed));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                SyncPropertyControlsFromEntity(poly);
+            }
+        }
+
+        #endregion
+    }
+}

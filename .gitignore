@@ -1,0 +1,23 @@
+# Derleme çıktıları ve geçici klasörler
+[Bb]in/
+[Oo]bj/
+dist/
+build_out/
+publish/
+*.old_bak
+
+# Visual Studio / Rider / IDE yerel dosyaları
+.vs/
+.vscode/
+.idea/
+*.user
+*.userosscache
+*.suo
+*.sln.docstates
+
+# Geçici ve işletim sistemi dosyaları
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.log

@@ -1,0 +1,204 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using NMDRAW.Core;
+using NMDRAW.Geometry;
+using NMDRAW.Rendering;
+using SkiaSharp;
+
+namespace NMDRAW.Tools
+{
+    public class EditorContext
+    {
+        public CadDocument Document { get; set; }
+        public ViewportCamera Camera { get; set; }
+        public SnapEngine SnapEngine { get; set; }
+        public bool IsOrthoEnabled { get; set; }
+        public bool IsGridSnapEnabled { get; set; }
+        public bool IsDynamicInputEnabled { get; set; } = true;
+
+        public Action<string> SetPrompt { get; set; }
+        public Action<string> LogMessage { get; set; }
+        public Action RequestRedraw { get; set; }
+        public Action ReturnToDefaultTool { get; set; }
+
+        public Point2D ApplyConstraint(Point2D? basePoint, Point2D candidateWorld, bool hasActiveSnap)
+        {
+            if (!hasActiveSnap && IsOrthoEnabled && basePoint.HasValue)
+            {
+                return GeometryMath.ApplyOrtho(basePoint.Value, candidateWorld);
+            }
+            return candidateWorld;
+        }
+    }
+
+    public interface IEditorTool
+    {
+        string Name { get; }
+        bool ShowPickbox { get; }
+        IEnumerable<Point2D> GetExtraSnapPoints();
+        Point2D? GetDynamicBasePoint();
+
+        void OnActivate(EditorContext context);
+        void OnCancel();
+
+        void OnMouseMove(Point2D snappedOrConstrainedWorld, Point2D rawWorld, SKPoint screenPos, bool hasSnap);
+        void OnMouseDown(Point2D snappedOrConstrainedWorld, Point2D rawWorld, SKPoint screenPos, int mouseButton, bool isShiftDown, bool hasSnap);
+        void OnMouseUp(Point2D snappedOrConstrainedWorld, SKPoint screenPos, int mouseButton);
+
+        bool OnCommandInput(string input);
+        void RenderPreview(SKCanvas canvas, ViewportCamera camera);
+    }
+
+    public static class CommandInputParser
+    {
+        public static bool TryParseDouble(string text, out double value)
+        {
+            value = 0.0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string normalized = text.Trim().Replace(',', '.');
+            return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        public static bool TryParsePointOrDistance(
+            string input,
+            Point2D? basePoint,
+            Point2D currentCursorDirectionPoint,
+            bool isOrtho,
+            out Point2D result)
+        {
+            result = Point2D.Zero;
+            if (string.IsNullOrWhiteSpace(input))
+                return false;
+
+            string s = input.Trim();
+            bool isRelative = s.StartsWith("@", StringComparison.Ordinal);
+            if (isRelative)
+                s = s.Substring(1).Trim();
+
+            // Kutupsal giriş: mesafe<açı  (örn. 0.001<0 veya @150.5<45)
+            int angleIdx = s.IndexOf('<');
+            if (angleIdx > 0)
+            {
+                string distPart = s.Substring(0, angleIdx);
+                string angPart = s.Substring(angleIdx + 1);
+                if (TryParseDouble(distPart, out double dist) && TryParseDouble(angPart, out double angDeg))
+                {
+                    Point2D origin = basePoint ?? Point2D.Zero;
+                    result = Point2D.Polar(origin, dist, angDeg);
+                    return true;
+                }
+                return false;
+            }
+
+            // Kartezyen giriş: X,Y  (veya X;Y)
+            if (s.Contains(";") || (s.IndexOf(',') > 0 && s.Split(',').Length == 2))
+            {
+                char[] sep = s.Contains(";") ? new[] { ';' } : new[] { ',' };
+                string[] parts = s.Split(sep);
+                if (parts.Length == 2 &&
+                    double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double px) &&
+                    double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double py))
+                {
+                    if (isRelative && basePoint.HasValue)
+                        result = new Point2D(basePoint.Value.X + px, basePoint.Value.Y + py);
+                    else
+                        result = new Point2D(px, py);
+                    return true;
+                }
+            }
+
+            // Doğrudan mesafe girişi (örn. 0.001 veya 150.5): imleç yönünde ilerle
+            if (basePoint.HasValue && TryParseDouble(s, out double directDist))
+            {
+                Point2D target = isOrtho
+                    ? GeometryMath.ApplyOrtho(basePoint.Value, currentCursorDirectionPoint)
+                    : currentCursorDirectionPoint;
+
+                double dx = target.X - basePoint.Value.X;
+                double dy = target.Y - basePoint.Value.Y;
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                if (len < 1e-12)
+                {
+                    result = new Point2D(basePoint.Value.X + directDist, basePoint.Value.Y);
+                }
+                else
+                {
+                    result = new Point2D(
+                        basePoint.Value.X + (dx / len) * directDist,
+                        basePoint.Value.Y + (dy / len) * directDist);
+                }
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    public static class ToolPreviewHelper
+    {
+        private static readonly SKPaint PreviewDashPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.4f,
+            PathEffect = SKPathEffect.CreateDash(new[] { 6f, 4f }, 0f),
+            IsAntialias = true
+        };
+
+        private static readonly SKPaint PreviewSolidPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.5f,
+            IsAntialias = true
+        };
+
+        private static readonly SKPaint BadgeBgPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Fill,
+            Color = new SKColor(0x1E, 0x22, 0x2A, 0xE0),
+            IsAntialias = true
+        };
+
+        private static readonly SKPaint BadgeBorderPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1f,
+            Color = new SKColor(0x00, 0x78, 0xD7, 0xC8),
+            IsAntialias = true
+        };
+
+        private static readonly SKPaint BadgeTextPaint = new SKPaint
+        {
+            Color = new SKColor(0xF3, 0xF4, 0xF6),
+            TextSize = 11.5f,
+            IsAntialias = true,
+            Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold)
+        };
+
+        public static SKPaint GetDashedPaint(CadColor color)
+        {
+            PreviewDashPaint.Color = new SKColor(color.R, color.G, color.B, 0xDC);
+            return PreviewDashPaint;
+        }
+
+        public static SKPaint GetSolidPaint(CadColor color)
+        {
+            PreviewSolidPaint.Color = new SKColor(color.R, color.G, color.B, 0xEE);
+            return PreviewSolidPaint;
+        }
+
+        public static void DrawDimensionBadge(SKCanvas canvas, SKPoint nearScreen, string text, bool suppressIfDynamicHud = false)
+        {
+            if (suppressIfDynamicHud || string.IsNullOrEmpty(text)) return;
+
+            float textWidth = BadgeTextPaint.MeasureText(text);
+            float x = nearScreen.X + 16f;
+            float y = nearScreen.Y + 22f;
+            var rect = new SKRect(x - 6f, y - 14f, x + textWidth + 6f, y + 5f);
+
+            canvas.DrawRoundRect(rect, 3f, 3f, BadgeBgPaint);
+            canvas.DrawRoundRect(rect, 3f, 3f, BadgeBorderPaint);
+            canvas.DrawText(text, x, y, BadgeTextPaint);
+        }
+    }
+}
