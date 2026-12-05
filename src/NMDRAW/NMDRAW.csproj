@@ -12,9 +12,9 @@
     <AssemblyTitle>NMDRAW â€” 2D CAD</AssemblyTitle>
     <Description>NMDRAW â€” 2D CAD</Description>
     <Company>NMDRAW</Company>
-    <Version>1.8.1</Version>
-    <AssemblyVersion>1.8.1.0</AssemblyVersion>
-    <FileVersion>1.8.1.0</FileVersion>
+    <Version>1.8.2</Version>
+    <AssemblyVersion>1.8.2.0</AssemblyVersion>
+    <FileVersion>1.8.2.0</FileVersion>
     <Prefer32Bit>false</Prefer32Bit>
     <Platforms>AnyCPU;x64;x86</Platforms>
     <ApplicationIcon>Assets\nmdraw.ico</ApplicationIcon>
@@ -23,6 +23,7 @@
   <ItemGroup>
     <Resource Include="Assets\nmdraw.ico" />
     <Resource Include="Assets\nmdraw_logo.png" />
+    <Resource Include="Assets\nmdraw_splash.jpg" />
   </ItemGroup>
 
   <ItemGroup>

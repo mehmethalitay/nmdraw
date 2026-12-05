@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.1",
-    "publishedAt":  "2026-12-05T17:09:34+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.1/NMDRAW-Release.zip",
-    "sha256":  "a70c68c4ada25fa8521a309295197a64a2f5b9b5df03c4d991991fbb7fb4a650",
-    "notes":  "NMDRAW 2D CAD baslik ve arayuz sadelestirmesi"
+    "version":  "1.8.2",
+    "publishedAt":  "2026-12-05T21:53:01+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.2/NMDRAW-Release.zip",
+    "sha256":  "b7b1f8a42c16faf82b82e4f2e6e6adc52694606ae7cd357a9fc459c4c6a27d2c",
+    "notes":  "Acilis ekrani, acik pencerede tek-ornek DXF sekme yonlendirmesi, kalabalik 2D cizimler icin uzamsal indeks ve sahne onbellegi hizlandirmasi, tek tip serit buton tasarimi ve F10 kisayol duzeltmesi."
 }

@@ -60,23 +60,69 @@ namespace NMDRAW.Geometry
 
         public QuickMeasureResult? MeasureAt(CadDocument document, Point2D cursorWorld)
         {
-            if (document == null) return null;
+            if (document == null || document.Entities.Count == 0) return null;
 
-            var segments = new List<(Point2D A, Point2D B)>();
-            foreach (var entity in document.Entities)
+            var segments = new List<(Point2D A, Point2D B)>(64);
+
+            if (document.Entities.Count > 120)
             {
-                if (entity is CadLine ln && ln.Length > 1e-8)
+                BoundingBox2D ext = document.GetExtents();
+                double baseRadius = ext.IsEmpty ? 500.0 : Math.Max(20.0, Math.Max(ext.Width, ext.Height) * 0.08);
+                var candidates = new List<CadEntity>(64);
+
+                // Önce yerel komşulukta ara; yeterli segment yoksa arama yarıçapını büyüt
+                double[] radii = { baseRadius, baseRadius * 4.0, Math.Max(baseRadius * 16.0, 100000.0) };
+                for (int rIdx = 0; rIdx < radii.Length; rIdx++)
                 {
-                    segments.Add((ln.Start, ln.End));
-                }
-                else if (entity is CadPolyline poly)
-                {
-                    int sc = poly.SegmentCount;
-                    for (int s = 0; s < sc; s++)
+                    segments.Clear();
+                    double rad = radii[rIdx];
+                    var qBox = new BoundingBox2D(cursorWorld.X - rad, cursorWorld.Y - rad, cursorWorld.X + rad, cursorWorld.Y + rad);
+                    document.QuerySpatial(qBox, candidates);
+
+                    for (int i = 0; i < candidates.Count; i++)
                     {
-                        poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
-                        if (Math.Abs(bulge) <= 1e-6 && p1.DistanceTo(p2) > 1e-8)
-                            segments.Add((p1, p2));
+                        var entity = candidates[i];
+                        if (!document.IsLayerVisible(entity.Layer)) continue;
+
+                        if (entity is CadLine ln && ln.Length > 1e-8)
+                        {
+                            segments.Add((ln.Start, ln.End));
+                        }
+                        else if (entity is CadPolyline poly)
+                        {
+                            int sc = poly.SegmentCount;
+                            for (int s = 0; s < sc; s++)
+                            {
+                                poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
+                                if (Math.Abs(bulge) <= 1e-6 && p1.DistanceTo(p2) > 1e-8)
+                                    segments.Add((p1, p2));
+                            }
+                        }
+                    }
+
+                    if (segments.Count >= 2)
+                        break;
+                }
+            }
+            else
+            {
+                foreach (var entity in document.Entities)
+                {
+                    if (!document.IsLayerVisible(entity.Layer)) continue;
+
+                    if (entity is CadLine ln && ln.Length > 1e-8)
+                    {
+                        segments.Add((ln.Start, ln.End));
+                    }
+                    else if (entity is CadPolyline poly)
+                    {
+                        int sc = poly.SegmentCount;
+                        for (int s = 0; s < sc; s++)
+                        {
+                            poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
+                            if (Math.Abs(bulge) <= 1e-6 && p1.DistanceTo(p2) > 1e-8)
+                                segments.Add((p1, p2));
+                        }
                     }
                 }
             }

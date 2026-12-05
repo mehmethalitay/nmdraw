@@ -244,41 +244,69 @@ namespace NMDRAW.IO
             var map = new Dictionary<string, RotatedDimInfo>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                string[] lines = File.ReadAllLines(filePath);
-                for (int i = 0; i < lines.Length - 1; i += 2)
+                using (var sr = new StreamReader(filePath))
                 {
-                    if (lines[i].Trim() == "0" && lines[i + 1].Trim() == "DIMENSION")
+                    string pendingCode = null;
+                    string pendingVal = null;
+
+                    while (true)
                     {
-                        string handle = null;
-                        double x10 = 0.0, y20 = 0.0, rot50 = 0.0;
-                        bool isRotated = false;
+                        string codeLine;
+                        string valLine;
 
-                        int j = i + 2;
-                        while (j < lines.Length - 1)
+                        if (pendingCode != null)
                         {
-                            string code = lines[j].Trim();
-                            string val = lines[j + 1].Trim();
-                            if (code == "0")
-                                break;
-
-                            if (code == "5" && handle == null) handle = val;
-                            else if (code == "10") double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x10);
-                            else if (code == "20") double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y20);
-                            else if (code == "50") double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rot50);
-                            else if (code == "100" && val == "AcDbRotatedDimension") isRotated = true;
-
-                            j += 2;
+                            codeLine = pendingCode;
+                            valLine = pendingVal;
+                            pendingCode = null;
+                            pendingVal = null;
+                        }
+                        else
+                        {
+                            codeLine = sr.ReadLine();
+                            if (codeLine == null) break;
+                            valLine = sr.ReadLine();
+                            if (valLine == null) break;
                         }
 
-                        if (isRotated && !string.IsNullOrEmpty(handle))
+                        if (codeLine.Trim() == "0" && valLine.Trim() == "DIMENSION")
                         {
-                            map[handle] = new RotatedDimInfo
+                            string handle = null;
+                            double x10 = 0.0, y20 = 0.0, rot50 = 0.0;
+                            bool isRotated = false;
+
+                            while (true)
                             {
-                                DimLinePos = new Point2D(x10, y20),
-                                RotationDeg = rot50
-                            };
+                                string cRaw = sr.ReadLine();
+                                if (cRaw == null) break;
+                                string vRaw = sr.ReadLine();
+                                if (vRaw == null) break;
+
+                                string code = cRaw.Trim();
+                                string val = vRaw.Trim();
+                                if (code == "0")
+                                {
+                                    pendingCode = code;
+                                    pendingVal = val;
+                                    break;
+                                }
+
+                                if (code == "5" && handle == null) handle = val;
+                                else if (code == "10") double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x10);
+                                else if (code == "20") double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out y20);
+                                else if (code == "50") double.TryParse(val, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out rot50);
+                                else if (code == "100" && val == "AcDbRotatedDimension") isRotated = true;
+                            }
+
+                            if (isRotated && !string.IsNullOrEmpty(handle))
+                            {
+                                map[handle] = new RotatedDimInfo
+                                {
+                                    DimLinePos = new Point2D(x10, y20),
+                                    RotationDeg = rot50
+                                };
+                            }
                         }
-                        i = j - 2;
                     }
                 }
             }

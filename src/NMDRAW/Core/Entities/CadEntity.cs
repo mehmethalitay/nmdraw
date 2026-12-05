@@ -11,6 +11,11 @@ namespace NMDRAW.Core.Entities
         public string LineType { get; set; } = "Continuous";
         public bool IsSelected { get; set; }
 
+        internal int DrawOrderIndex;
+        internal int SpatialQueryStamp;
+
+        public virtual void InvalidateCache() { }
+
         public abstract string EntityTypeName { get; }
 
         public abstract BoundingBox2D GetBounds();

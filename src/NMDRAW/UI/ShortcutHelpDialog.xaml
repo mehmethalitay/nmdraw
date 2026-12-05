@@ -54,7 +54,8 @@ ESC               Komutu / Seçimi İptal Et
 Space / Enter     Onayla / Son Komutu Tekrarla</TextBlock>
 
                         <TextBlock Text="YARDIMCILAR &amp; HİZALAMA" Foreground="#FACC15" FontWeight="Bold" FontSize="12" Margin="0,12,0,6"/>
-                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">F3                Object Snap (End/Mid/Cen/Int)
+                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">F2                Komut Geçmişini Genişlet / Daralt
+F3                Object Snap (End/Mid/Cen/Int)
 F7                Dinamik 10'luk Grid (0.001 mm)
 F8 / Shift        Tüm Araçlarda Anlık Eksen Kilidi
 F9                Grid Snap (Izgara Yakalama)

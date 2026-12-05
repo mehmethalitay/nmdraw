@@ -29,6 +29,7 @@ namespace NMDRAW.Geometry
                         var v = poly.Vertices[i];
                         poly.Vertices[i] = new PolylineVertex(v.Position + delta, v.Bulge);
                     }
+                    poly.InvalidateCache();
                     break;
 
                 case CadCircle circle:
@@ -86,6 +87,7 @@ namespace NMDRAW.Geometry
                         var v = poly.Vertices[i];
                         poly.Vertices[i] = new PolylineVertex(Rot(v.Position), v.Bulge);
                     }
+                    poly.InvalidateCache();
                     break;
 
                 case CadCircle circle:
@@ -153,6 +155,7 @@ namespace NMDRAW.Geometry
                         // Yansımada yay yönü (bulge işareti) tersine döner
                         poly.Vertices[i] = new PolylineVertex(Refl(v.Position), -v.Bulge);
                     }
+                    poly.InvalidateCache();
                     break;
 
                 case CadCircle circle:
@@ -386,6 +389,7 @@ namespace NMDRAW.Geometry
                         var v = poly.Vertices[i];
                         poly.Vertices[i] = new PolylineVertex(Scl(v.Position), v.Bulge);
                     }
+                    poly.InvalidateCache();
                     break;
 
                 case CadCircle circle:

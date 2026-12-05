@@ -34,7 +34,7 @@ function Resolve-DotnetSdk {
     $installScript = Join-Path $env:TEMP "dotnet-install.ps1"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     Invoke-WebRequest -Uri "https://dot.net/v1/dotnet-install.ps1" -OutFile $installScript -UseBasicParsing
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $installScript -Channel 8.0 -InstallDir $installDir
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $installScript -Channel 8.0 -InstallDir $installDir | Out-Host
     return (Join-Path $installDir "dotnet.exe")
 }
 

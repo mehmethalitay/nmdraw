@@ -289,12 +289,14 @@ namespace NMDRAW.Tools
             }
 
             // 3. İmleç bir tutamaç (Grip) üzerindeyse anında tutamaç düzenlemeyi başlat
-            RefreshGrips();
-            var hitGrip = GripManager.HitTestGrip(_grips, _ctx.Camera, screenPos);
-            if (hitGrip.HasValue && !isShiftDown)
+            if (_grips.Count > 0 && !isShiftDown)
             {
-                StartCustomGripSession(hitGrip.Value);
-                return;
+                var hitGrip = GripManager.HitTestGrip(_grips, _ctx.Camera, screenPos);
+                if (hitGrip.HasValue)
+                {
+                    StartCustomGripSession(hitGrip.Value);
+                    return;
+                }
             }
 
             // 4. Nesne üzerindeyse (8.0 px Pickbox) anında tek tıkla seç

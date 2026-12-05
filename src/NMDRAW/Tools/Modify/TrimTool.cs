@@ -349,9 +349,15 @@ namespace NMDRAW.Tools.Modify
 
             var toRemove = new List<CadEntity>();
             var toAdd = new List<CadEntity>();
+            var spatialIndex = new SpatialIndex2D();
+            spatialIndex.Rebuild(snapshot);
+            var boxCandidates = new List<CadEntity>(64);
+            var cutterCandidates = new List<CadEntity>(32);
+            spatialIndex.Query(box.Inflated(1e-3), boxCandidates);
 
-            foreach (var ent in snapshot)
+            for (int idx = 0; idx < boxCandidates.Count; idx++)
             {
+                var ent = boxCandidates[idx];
                 // Window modunda tamamen kutu içindeyse hiçbir parça bırakmadan doğrudan sil!
                 if (!crossing)
                 {
@@ -378,7 +384,8 @@ namespace NMDRAW.Tools.Modify
                     continue;
                 }
 
-                var splitPoints = CollectIntersectionsAgainstSnapshot(ent, snapshot);
+                spatialIndex.Query(ent.GetBounds().Inflated(1e-2), cutterCandidates);
+                var splitPoints = CollectIntersectionsAgainstSnapshot(ent, cutterCandidates);
                 var parts = IntersectionSolver.SplitEntityAtPoints(ent, splitPoints, SplitParamTolerance);
 
                 // Kesişimi olmayan / bölünemeyen çizgileri de eksiksiz trimle (sil)!
@@ -428,10 +435,13 @@ namespace NMDRAW.Tools.Modify
             if (p1.DistanceTo(p2) <= 1e-7) return;
             var swipeLine = new CadLine(p1, p2);
 
-            var snapshot = _ctx.Document.Entities.ToList();
-            foreach (var ent in snapshot)
+            var candidates = new List<CadEntity>(32);
+            _ctx.Document.QuerySpatial(swipeLine.GetBounds().Inflated(1e-2), candidates);
+
+            for (int i = 0; i < candidates.Count; i++)
             {
-                if (!_ctx.Document.Entities.Contains(ent))
+                var ent = candidates[i];
+                if (!_ctx.Document.ContainsEntity(ent) || !_ctx.Document.IsLayerSelectable(ent.Layer))
                     continue;
                 if (!(ent is CadLine || ent is CadArc || ent is CadCircle || ent is CadPolyline))
                     continue;
@@ -555,7 +565,9 @@ namespace NMDRAW.Tools.Modify
                 return true;
             }
 
-            var splitPoints = CollectIntersectionsAgainstSnapshot(hit, _ctx.Document.Entities);
+            var nearbyCutters = new List<CadEntity>(32);
+            _ctx.Document.QuerySpatial(hit.GetBounds().Inflated(1e-2), nearbyCutters);
+            var splitPoints = CollectIntersectionsAgainstSnapshot(hit, nearbyCutters);
             var parts = IntersectionSolver.SplitEntityAtPoints(hit, splitPoints, SplitParamTolerance);
 
             // AutoCAD 2026 kuralı: İç kesişimi olmayan / tek parça kalan çizgi veya yayları da tamamen buda (sil)!

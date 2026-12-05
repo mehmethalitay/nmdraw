@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace NMDRAW.Geometry
 {
@@ -83,6 +83,30 @@ namespace NMDRAW.Geometry
             if (IsEmpty || other.IsEmpty) return false;
             return !(other.MaxX < MinX || other.MinX > MaxX ||
                      other.MaxY < MinY || other.MinY > MaxY);
+        }
+
+        public BoundingBox2D Inflated(double margin)
+        {
+            if (IsEmpty) return this;
+            return new BoundingBox2D(
+                MinX - margin,
+                MinY - margin,
+                MaxX + margin,
+                MaxY + margin);
+        }
+
+        public double DistanceSquaredToPoint(Point2D p)
+        {
+            if (IsEmpty) return double.PositiveInfinity;
+            double dx = 0.0;
+            if (p.X < MinX) dx = MinX - p.X;
+            else if (p.X > MaxX) dx = p.X - MaxX;
+
+            double dy = 0.0;
+            if (p.Y < MinY) dy = MinY - p.Y;
+            else if (p.Y > MaxY) dy = p.Y - MaxY;
+
+            return dx * dx + dy * dy;
         }
     }
 }

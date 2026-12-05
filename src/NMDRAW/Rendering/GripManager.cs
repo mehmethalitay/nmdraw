@@ -45,15 +45,23 @@ namespace NMDRAW.Rendering
     {
         public const float GripSizePixels = 7.0f;
         public const float HoverHitRadiusPixels = 8.5f;
+        public const int MaxSelectedEntitiesForGrips = 250;
+        public const int MaxTotalGripHandles = 3000;
 
-        public static List<GripHandle> CollectGrips(IEnumerable<CadEntity> selectedEntities)
+        public static List<GripHandle> CollectGrips(IReadOnlyCollection<CadEntity> selectedEntities)
         {
             var grips = new List<GripHandle>();
-            if (selectedEntities == null) return grips;
+            if (selectedEntities == null || selectedEntities.Count == 0 || selectedEntities.Count > MaxSelectedEntitiesForGrips)
+                return grips;
 
             foreach (var entity in selectedEntities)
             {
                 if (entity == null || !entity.IsSelected) continue;
+                if (grips.Count >= MaxTotalGripHandles)
+                {
+                    grips.Clear();
+                    return grips;
+                }
 
                 switch (entity)
                 {
@@ -293,6 +301,7 @@ namespace NMDRAW.Rendering
                     break;
             }
 
+            clone.InvalidateCache();
             return clone;
         }
 
@@ -354,6 +363,7 @@ namespace NMDRAW.Rendering
                     insertedIndex = vIdx + 1;
                 }
             }
+            clone.InvalidateCache();
             return clone;
         }
 
@@ -366,6 +376,7 @@ namespace NMDRAW.Rendering
             var clone = (CadPolyline)poly.Clone();
             clone.IsSelected = true;
             clone.Vertices.RemoveAt(vertexIndex);
+            clone.InvalidateCache();
             return clone;
         }
     }

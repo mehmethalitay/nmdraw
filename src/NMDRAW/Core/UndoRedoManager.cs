@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using NMDRAW.Core.Entities;
 
@@ -50,14 +50,12 @@ namespace NMDRAW.Core
 
         public void Execute()
         {
-            foreach (var entity in _entities)
-                _document.AddEntityInternal(entity);
+            _document.AddEntitiesBulkInternal(_entities);
         }
 
         public void Undo()
         {
-            foreach (var entity in _entities)
-                _document.RemoveEntityInternal(entity);
+            _document.RemoveEntitiesBulkInternal(_entities);
         }
     }
 
@@ -77,17 +75,15 @@ namespace NMDRAW.Core
 
         public void Execute()
         {
-            foreach (var entity in _entities)
-            {
-                entity.IsSelected = false;
-                _document.RemoveEntityInternal(entity);
-            }
+            for (int i = 0; i < _entities.Count; i++)
+                _entities[i].IsSelected = false;
+
+            _document.RemoveEntitiesBulkInternal(_entities);
         }
 
         public void Undo()
         {
-            foreach (var entity in _entities)
-                _document.AddEntityInternal(entity);
+            _document.AddEntitiesBulkInternal(_entities);
         }
     }
 
@@ -113,28 +109,20 @@ namespace NMDRAW.Core
 
         public void Execute()
         {
-            foreach (var r in _removed)
-            {
-                r.IsSelected = false;
-                _document.RemoveEntityInternal(r);
-            }
-            foreach (var a in _added)
-            {
-                _document.AddEntityInternal(a);
-            }
+            for (int i = 0; i < _removed.Count; i++)
+                _removed[i].IsSelected = false;
+
+            _document.RemoveEntitiesBulkInternal(_removed);
+            _document.AddEntitiesBulkInternal(_added);
         }
 
         public void Undo()
         {
-            foreach (var a in _added)
-            {
-                a.IsSelected = false;
-                _document.RemoveEntityInternal(a);
-            }
-            foreach (var r in _removed)
-            {
-                _document.AddEntityInternal(r);
-            }
+            for (int i = 0; i < _added.Count; i++)
+                _added[i].IsSelected = false;
+
+            _document.RemoveEntitiesBulkInternal(_added);
+            _document.AddEntitiesBulkInternal(_removed);
         }
     }
 

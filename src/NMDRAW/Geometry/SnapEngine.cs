@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using NMDRAW.Core;
 using NMDRAW.Core.Entities;
@@ -32,6 +32,9 @@ namespace NMDRAW.Geometry
 
     public class SnapEngine
     {
+        private readonly List<CadEntity> _spatialCandidates = new List<CadEntity>(64);
+        private readonly List<CadEntity> _nearbyEntities = new List<CadEntity>(16);
+
         public bool IsEnabled { get; set; } = true;
         public SnapMode ActiveModes { get; set; } = SnapMode.All;
         public double AperturePixels { get; set; } = 14.0;
@@ -70,20 +73,40 @@ namespace NMDRAW.Geometry
                 }
             }
 
-            var entities = document.Entities;
-            var nearbyEntities = (ActiveModes & SnapMode.Intersection) != 0
-                ? new List<CadEntity>()
-                : null;
+            IReadOnlyList<CadEntity> entitiesToScan;
+            double searchMargin = maxWorldDist * 2.2;
+            var searchBox = new BoundingBox2D(
+                cursorWorld.X - searchMargin,
+                cursorWorld.Y - searchMargin,
+                cursorWorld.X + searchMargin,
+                cursorWorld.Y + searchMargin);
 
-            for (int i = 0; i < entities.Count; i++)
+            if (document.Entities.Count > 80)
             {
-                var entity = entities[i];
+                document.QuerySpatial(searchBox, _spatialCandidates);
+                entitiesToScan = _spatialCandidates;
+            }
+            else
+            {
+                entitiesToScan = document.Entities;
+            }
 
-                if (nearbyEntities != null && !(entity is CadText) && !(entity is CadDimension))
+            bool checkIntersections = (ActiveModes & SnapMode.Intersection) != 0;
+            _nearbyEntities.Clear();
+
+            for (int i = 0; i < entitiesToScan.Count; i++)
+            {
+                var entity = entitiesToScan[i];
+                if (!document.IsLayerVisible(entity.Layer))
+                    continue;
+
+                if (checkIntersections && !(entity is CadText) && !(entity is CadDimension))
                 {
-                    double distToEnt = entity.DistanceTo(cursorWorld, out _);
-                    if (distToEnt <= maxWorldDist * 2.0)
-                        nearbyEntities.Add(entity);
+                    if (entity.GetBounds().Intersects(searchBox) &&
+                        entity.DistanceTo(cursorWorld, out _) <= maxWorldDist * 2.0)
+                    {
+                        _nearbyEntities.Add(entity);
+                    }
                 }
 
                 switch (entity)
@@ -95,17 +118,20 @@ namespace NMDRAW.Geometry
                         break;
 
                     case CadPolyline poly:
-                        for (int v = 0; v < poly.Vertices.Count; v++)
+                        int vCount = poly.Vertices.Count;
+                        for (int v = 0; v < vCount; v++)
                         {
                             var vp = poly.Vertices[v].Position;
-                            Consider(vp, SnapMode.Endpoint, cursorWorld.DistanceTo(vp), 0.80);
+                            if (Math.Abs(vp.X - cursorWorld.X) <= maxWorldDist && Math.Abs(vp.Y - cursorWorld.Y) <= maxWorldDist)
+                                Consider(vp, SnapMode.Endpoint, cursorWorld.DistanceTo(vp), 0.80);
                         }
 
                         int segCount = poly.SegmentCount;
                         for (int s = 0; s < segCount; s++)
                         {
                             poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
-                            if (GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
+                            if (Math.Abs(bulge) > 1e-6 &&
+                                GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
                             {
                                 double sweep = GeometryMath.GetSweepDegreesCCW(sDeg, eDeg);
                                 Point2D arcMid = Point2D.Polar(c, r, sDeg + sweep * 0.5);
@@ -115,7 +141,8 @@ namespace NMDRAW.Geometry
                             else
                             {
                                 Point2D mid = Point2D.Midpoint(p1, p2);
-                                Consider(mid, SnapMode.Midpoint, cursorWorld.DistanceTo(mid), 1.0);
+                                if (Math.Abs(mid.X - cursorWorld.X) <= maxWorldDist && Math.Abs(mid.Y - cursorWorld.Y) <= maxWorldDist)
+                                    Consider(mid, SnapMode.Midpoint, cursorWorld.DistanceTo(mid), 1.0);
                             }
                         }
                         break;
@@ -154,14 +181,15 @@ namespace NMDRAW.Geometry
                 }
             }
 
-            // İmleç yakınındaki tüm nesne çiftlerinin analitik kesişimlerini kontrol et (Line, Arc, Circle, Polyline)
-            if (nearbyEntities != null && nearbyEntities.Count >= 2)
+            // İmleç yakınındaki aday nesne çiftlerinin analitik kesişimlerini kontrol et (en fazla 24 en yakın aday)
+            if (checkIntersections && _nearbyEntities.Count >= 2)
             {
-                for (int i = 0; i < nearbyEntities.Count - 1; i++)
+                int limit = Math.Min(_nearbyEntities.Count, 24);
+                for (int i = 0; i < limit - 1; i++)
                 {
-                    for (int j = i + 1; j < nearbyEntities.Count; j++)
+                    for (int j = i + 1; j < limit; j++)
                     {
-                        var ips = IntersectionSolver.FindEntityIntersections(nearbyEntities[i], nearbyEntities[j]);
+                        var ips = IntersectionSolver.FindEntityIntersections(_nearbyEntities[i], _nearbyEntities[j]);
                         for (int k = 0; k < ips.Count; k++)
                         {
                             Consider(ips[k], SnapMode.Intersection, cursorWorld.DistanceTo(ips[k]), 0.95);

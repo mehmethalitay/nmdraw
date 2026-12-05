@@ -27,7 +27,7 @@
                 <ToggleButton x:Name="BtnGrid" Style="{StaticResource StatusToggleStyle}" Content="GRID (F7)" ToolTip="Dinamik 10'luk Izgara (0.001 mm) — F7" IsChecked="True" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnGridSnap" Style="{StaticResource StatusToggleStyle}" Content="GSNAP (F9)" ToolTip="Izgara Adımına Yakala — F9" IsChecked="False" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnSnap" Style="{StaticResource StatusToggleStyle}" Content="OSNAP (F3)" ToolTip="Nesne Referans Yakalama — F3" IsChecked="True" Click="ModeButton_Click"/>
-                <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggleStyle}" Content="ORTHO (F8)" ToolTip="Yatay / Dikey Kilit — F8" IsChecked="False" Click="ModeButton_Click"/>
+                <ToggleButton x:Name="BtnOrtho" Style="{StaticResource StatusToggleStyle}" Content="EKSEN (F8)" ToolTip="Tüm Araçlarda Anlık Eksen Kilidi (Ortho) — F8 veya basılı Shift" IsChecked="False" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnPolar" Style="{StaticResource StatusToggleStyle}" Content="POLAR (F10)" ToolTip="45° Katları Açısal Işın Yakalama — F10" IsChecked="False" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnOtrack" Style="{StaticResource StatusToggleStyle}" Content="OTRACK (F11)" ToolTip="Referans Nokta Hizalama Işını — F11" IsChecked="True" Click="ModeButton_Click"/>
                 <ToggleButton x:Name="BtnDyn" Style="{StaticResource StatusToggleStyle}" Content="DYN (F12)" ToolTip="İmlece Kilitli Skia Dynamic Input HUD — F12" IsChecked="True" Click="ModeButton_Click"/>

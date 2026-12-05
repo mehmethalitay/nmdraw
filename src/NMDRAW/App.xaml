@@ -1,7 +1,6 @@
 <Application x:Class="NMDRAW.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="UI/MainWindow.xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Application.Resources>
         <SolidColorBrush x:Key="BgDarkestBrush" Color="#121212"/>
         <SolidColorBrush x:Key="BgRibbonBrush" Color="#252526"/>

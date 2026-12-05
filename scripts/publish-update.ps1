@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Version = "",
     [string]$Notes = "NMDRAW otomatik guncelleme paketi",
     [switch]$BumpPatch
@@ -90,7 +90,35 @@ $manifestPath = Join-Path $repoRoot "version.json"
 
 # 4. Git commit & push + GitHub Release yayinla
 $gitExe = if (Get-Command git -ErrorAction SilentlyContinue) { "git" } else { "$env:LOCALAPPDATA\Programs\MinGit\cmd\git.exe" }
-$ghExe  = if (Get-Command gh -ErrorAction SilentlyContinue)  { "gh" }  else { "$env:LOCALAPPDATA\Programs\gh\bin\gh.exe" }
+$ghExe  = if (Get-Command gh -ErrorAction SilentlyContinue)  { (Get-Command gh).Source } else { "$env:LOCALAPPDATA\Programs\gh\bin\gh.exe" }
+
+if (!(Test-Path $ghExe)) {
+    Write-Host "[NMDRAW] Bu cihazda GitHub CLI (gh) bulunamadi; kullanici dizinine otomatik kuruluyor..." -ForegroundColor Cyan
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $relJson = Invoke-RestMethod -Uri "https://api.github.com/repos/cli/cli/releases/latest" -Headers @{ "User-Agent" = "NMDRAW-Publisher" }
+    $asset = $relJson.assets | Where-Object { $_.name -match "windows_amd64\.zip$" } | Select-Object -First 1
+    if (-not $asset) { throw "Resmi GitHub CLI Windows x64 paketi bulunamadi." }
+    $ghZip = Join-Path $env:TEMP "gh_cli_portable.zip"
+    $ghDir = "$env:LOCALAPPDATA\Programs\gh"
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $ghZip -UseBasicParsing
+    if (Test-Path $ghDir) { Remove-Item $ghDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $ghDir -Force | Out-Null
+    Expand-Archive -Path $ghZip -DestinationPath $ghDir -Force
+    Remove-Item $ghZip -Force -ErrorAction SilentlyContinue
+    # Bazi surumlerde alt klasor icinde cikar, duzlestir
+    if (!(Test-Path (Join-Path $ghDir "bin\gh.exe"))) {
+        $foundBin = Get-ChildItem -Path $ghDir -Recurse -Filter "gh.exe" | Select-Object -First 1
+        if ($foundBin) { $ghExe = $foundBin.FullName }
+    } else {
+        $ghExe = Join-Path $ghDir "bin\gh.exe"
+    }
+}
+
+& $ghExe auth status >$null 2>&1
+if ($LASTEXITCODE -ne 0) {
+    throw "Bu cihazda GitHub oturumu acik degil. Lutfen once bir kez '$ghExe auth login --web -h github.com -p https' ile giris yapin."
+}
+& $ghExe auth setup-git >$null 2>&1
 
 $ErrorActionPreference = "Continue"
 & $gitExe add -A

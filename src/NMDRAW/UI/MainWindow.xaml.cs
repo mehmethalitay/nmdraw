@@ -63,7 +63,6 @@ namespace NMDRAW.UI
         private QuickMeasureResult? _currentQuickMeasure;
 
         private bool _suppressPropertyEvents;
-        private bool _suppressModeSync;
         private bool _suppressArrayBarEvents;
         private bool _suppressNestingBarEvents;
         private bool _suppressScaleBarEvents;
@@ -209,8 +208,24 @@ namespace NMDRAW.UI
                 }
             }
 
+            CanvasHost.Focus();
             await Task.Delay(1800);
             await CheckForAppUpdateSilentAsync();
+        }
+
+        public void HandleExternalInvocation(IReadOnlyList<string> dxfPaths)
+        {
+            SingleInstanceCoordinator.BringWindowToFront(this);
+
+            if (dxfPaths != null && dxfPaths.Count > 0)
+            {
+                for (int i = 0; i < dxfPaths.Count; i++)
+                {
+                    OpenDxfFileIntoWorkspace(dxfPaths[i]);
+                }
+            }
+
+            CanvasHost.Focus();
         }
 
         #region Katman, ACI Renk, Çizgi Tipi & Sistem Fontu Seçicileri
@@ -1240,21 +1255,15 @@ namespace NMDRAW.UI
             BtnScale.BorderBrush = (_activeTool is ScaleTool st && !st.IsSingleAxisCommand) ? activeBorder : normalBorder;
             BtnSingleAxisScale.BorderBrush = (_activeTool is ScaleTool stx && stx.IsSingleAxisCommand) ? activeBorder : normalBorder;
             BtnMatchProp.BorderBrush = _activeTool is MatchPropertiesTool ? activeBorder : normalBorder;
-            BtnExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
-            BtnPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
-            BtnTextExplode.BorderBrush = _activeTool is TextExplodeTool ? activeBorder : normalBorder;
-            BtnOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
-            BtnMhaHome.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
-            BtnNestHome.BorderBrush = _activeTool is NestingTool ? activeBorder : normalBorder;
 
-            // Sekme 2: CNC & Kontur
-            BtnMhaCnc.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
-            BtnCncNest.BorderBrush = _activeTool is NestingTool ? activeBorder : normalBorder;
-            BtnCncOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
-            BtnCncPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
-            BtnCncExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
-            BtnCncTextExplode.BorderBrush = _activeTool is TextExplodeTool ? activeBorder : normalBorder;
-            BtnCncBreak.BorderBrush = _activeTool is BreakAtPointTool ? activeBorder : normalBorder;
+            // Sekme 2: Kontur & Araçlar
+            BtnMha.BorderBrush = _activeTool is MhaTrimmerTool ? activeBorder : normalBorder;
+            BtnPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
+            BtnExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
+            BtnOverkill.BorderBrush = _activeTool is OverkillTool ? activeBorder : normalBorder;
+            BtnBreak.BorderBrush = _activeTool is BreakAtPointTool ? activeBorder : normalBorder;
+            BtnTextExplode.BorderBrush = _activeTool is TextExplodeTool ? activeBorder : normalBorder;
+            BtnNest.BorderBrush = _activeTool is NestingTool ? activeBorder : normalBorder;
         }
 
         private void CommandLine_CommandSubmitted(object sender, string rawInput)
@@ -1613,15 +1622,22 @@ namespace NMDRAW.UI
             if (Keyboard.FocusedElement is TextBox)
                 return;
 
-            if (e.Key == Key.System || e.SystemKey == Key.LeftAlt || e.SystemKey == Key.RightAlt)
+            Key effectiveKey = (e.Key == Key.System) ? e.SystemKey : e.Key;
+
+            if (effectiveKey == Key.LeftAlt || effectiveKey == Key.RightAlt)
             {
                 if (_currentQuickMeasure.HasValue)
                 {
                     _currentQuickMeasure = null;
                     SkiaCanvas.InvalidateVisual();
                 }
+                e.Handled = true;
             }
-            else if (e.Key == Key.LeftShift || e.Key == Key.RightShift)
+            else if (effectiveKey == Key.F10)
+            {
+                e.Handled = true;
+            }
+            else if (effectiveKey == Key.LeftShift || effectiveKey == Key.RightShift)
             {
                 RefreshDynamicLockedPreview();
             }
@@ -1634,13 +1650,20 @@ namespace NMDRAW.UI
             if (Keyboard.FocusedElement is TextBox)
                 return;
 
+            // WPF'de F10 ve Alt kombinasyonları e.Key == Key.System ve gerçek tuşu e.SystemKey içinde üretir!
+            Key effectiveKey = (e.Key == Key.System) ? e.SystemKey : e.Key;
+
             ModifierKeys mods = Keyboard.Modifiers;
             bool ctrl = (mods & ModifierKeys.Control) != 0;
             bool shift = (mods & ModifierKeys.Shift) != 0;
             bool alt = (mods & ModifierKeys.Alt) != 0;
 
-            // Alt tuşu: Anlık Boşluk Ölçer (WPF sistem menüsü bip sesini engelle)
-            if (e.Key == Key.System && (e.SystemKey == Key.LeftAlt || e.SystemKey == Key.RightAlt))
+            // Alt+F4 standart pencere kapatma kısayoluna izin ver
+            if (alt && effectiveKey == Key.F4)
+                return;
+
+            // Alt tuşu: Anlık Boşluk Ölçer + Win32 görünmez sistem menüsü kilitlenmesini %100 engelle!
+            if (effectiveKey == Key.LeftAlt || effectiveKey == Key.RightAlt)
             {
                 if (_activeTool == _selectionTool && _currentCursorScreen.HasValue)
                 {
@@ -1652,36 +1675,86 @@ namespace NMDRAW.UI
             }
 
             // Shift basıldığında TÜM aktif araçlarda (Rotate, Scale, Mirror, Move, Line, Trim vb.) eksen kilidi önizlemesini anında tazele!
-            if (e.Key == Key.LeftShift || e.Key == Key.RightShift)
+            if (effectiveKey == Key.LeftShift || effectiveKey == Key.RightShift)
             {
                 RefreshDynamicLockedPreview();
+            }
+
+            // F1 - F12 Yardımcı ve Mod Kısayolları (Aktif araç veya komut penceresi açıkken bile çakışmasız çalışır!)
+            if (!ctrl && !alt)
+            {
+                if (effectiveKey == Key.F1) { ShowShortcutHelp(); e.Handled = true; return; }
+                if (effectiveKey == Key.F2) { CommandLine.ToggleExpand(); CanvasHost.Focus(); e.Handled = true; return; }
+                if (effectiveKey == Key.F3) { ToggleMode(() => StatusBar.IsSnapEnabled = !StatusBar.IsSnapEnabled, "OSNAP", StatusBar.IsSnapEnabled); e.Handled = true; return; }
+                if (effectiveKey == Key.F7) { ToggleMode(() => StatusBar.IsGridEnabled = !StatusBar.IsGridEnabled, "GRID", StatusBar.IsGridEnabled); e.Handled = true; return; }
+                if (effectiveKey == Key.F8)
+                {
+                    ToggleMode(() =>
+                    {
+                        bool next = !StatusBar.IsOrthoEnabled;
+                        StatusBar.IsOrthoEnabled = next;
+                        if (next && StatusBar.IsPolarEnabled)
+                            StatusBar.IsPolarEnabled = false;
+                    }, "EKSEN (ORTHO)", StatusBar.IsOrthoEnabled);
+                    e.Handled = true;
+                    return;
+                }
+                if (effectiveKey == Key.F9) { ToggleMode(() => StatusBar.IsGridSnapEnabled = !StatusBar.IsGridSnapEnabled, "GRID SNAP", StatusBar.IsGridSnapEnabled); e.Handled = true; return; }
+                if (effectiveKey == Key.F10)
+                {
+                    ToggleMode(() =>
+                    {
+                        bool next = !StatusBar.IsPolarEnabled;
+                        StatusBar.IsPolarEnabled = next;
+                        if (next && StatusBar.IsOrthoEnabled)
+                            StatusBar.IsOrthoEnabled = false;
+                    }, "POLAR TRACKING", StatusBar.IsPolarEnabled);
+                    e.Handled = true;
+                    return;
+                }
+                if (effectiveKey == Key.F11) { ToggleMode(() => StatusBar.IsOsnapTrackEnabled = !StatusBar.IsOsnapTrackEnabled, "OSNAP TRACKING", StatusBar.IsOsnapTrackEnabled); e.Handled = true; return; }
+                if (effectiveKey == Key.F12) { ToggleMode(() => StatusBar.IsDynamicInputEnabled = !StatusBar.IsDynamicInputEnabled, "DYNAMIC INPUT", StatusBar.IsDynamicInputEnabled); e.Handled = true; return; }
+
+                // Boşta kalan F4, F5, F6 tuşlarının WPF odağını kaydırmasını engelle
+                if (effectiveKey == Key.F4 || effectiveKey == Key.F5 || effectiveKey == Key.F6)
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            // Alt + diğer tuş kombinasyonlarının Win32 menü döngüsüne girip çizimi dondurmasını engelle
+            if (e.Key == Key.System)
+            {
+                e.Handled = true;
+                return;
             }
 
             // 1. İmleç Üzerinde Komut Autocomplete Açıkken (Yukarı/Aşağı ok, Backspace, Enter/Space, ESC)
             if (_renderer.DynamicInput.IsCommandPopupOpen)
             {
-                if (e.Key == Key.Down)
+                if (effectiveKey == Key.Down)
                 {
                     _renderer.DynamicInput.MoveSuggestionSelection(+1);
                     SkiaCanvas.InvalidateVisual();
                     e.Handled = true;
                     return;
                 }
-                if (e.Key == Key.Up)
+                if (effectiveKey == Key.Up)
                 {
                     _renderer.DynamicInput.MoveSuggestionSelection(-1);
                     SkiaCanvas.InvalidateVisual();
                     e.Handled = true;
                     return;
                 }
-                if (e.Key == Key.Back)
+                if (effectiveKey == Key.Back)
                 {
                     _renderer.DynamicInput.BackspaceCommandPopup();
                     SkiaCanvas.InvalidateVisual();
                     e.Handled = true;
                     return;
                 }
-                if (e.Key == Key.Enter || e.Key == Key.Space)
+                if (effectiveKey == Key.Enter || effectiveKey == Key.Space)
                 {
                     string chosenCmd = _renderer.DynamicInput.AcceptCommandPopup();
                     SkiaCanvas.InvalidateVisual();
@@ -1690,7 +1763,7 @@ namespace NMDRAW.UI
                     e.Handled = true;
                     return;
                 }
-                if (e.Key == Key.Escape)
+                if (effectiveKey == Key.Escape)
                 {
                     _renderer.DynamicInput.ClearCommandPopup();
                     SkiaCanvas.InvalidateVisual();
@@ -1699,27 +1772,12 @@ namespace NMDRAW.UI
                 }
             }
 
-            if (e.Key == Key.Escape)
+            if (effectiveKey == Key.Escape)
             {
                 HandleEscape();
                 e.Handled = true;
                 return;
             }
-
-            if (e.Key == Key.F1)
-            {
-                ShowShortcutHelp();
-                e.Handled = true;
-                return;
-            }
-
-            if (e.Key == Key.F3) { ToggleMode(() => StatusBar.IsSnapEnabled = !StatusBar.IsSnapEnabled, "OSNAP", StatusBar.IsSnapEnabled); e.Handled = true; return; }
-            if (e.Key == Key.F7) { ToggleMode(() => StatusBar.IsGridEnabled = !StatusBar.IsGridEnabled, "GRID", StatusBar.IsGridEnabled); e.Handled = true; return; }
-            if (e.Key == Key.F8) { ToggleMode(() => StatusBar.IsOrthoEnabled = !StatusBar.IsOrthoEnabled, "ORTHO", StatusBar.IsOrthoEnabled); e.Handled = true; return; }
-            if (e.Key == Key.F9) { ToggleMode(() => StatusBar.IsGridSnapEnabled = !StatusBar.IsGridSnapEnabled, "GRID SNAP", StatusBar.IsGridSnapEnabled); e.Handled = true; return; }
-            if (e.Key == Key.F10) { ToggleMode(() => StatusBar.IsPolarEnabled = !StatusBar.IsPolarEnabled, "POLAR TRACKING", StatusBar.IsPolarEnabled); e.Handled = true; return; }
-            if (e.Key == Key.F11) { ToggleMode(() => StatusBar.IsOsnapTrackEnabled = !StatusBar.IsOsnapTrackEnabled, "OSNAP TRACKING", StatusBar.IsOsnapTrackEnabled); e.Handled = true; return; }
-            if (e.Key == Key.F12) { ToggleMode(() => StatusBar.IsDynamicInputEnabled = !StatusBar.IsDynamicInputEnabled, "DYNAMIC INPUT", StatusBar.IsDynamicInputEnabled); e.Handled = true; return; }
 
             // Global Ctrl ve Ctrl+Shift Kısayolları
             if (ctrl)
@@ -1846,10 +1904,18 @@ namespace NMDRAW.UI
                 }
             }
 
-            if (e.Key == Key.Tab && _activeTool is MhaTrimmerTool activeMha && !_renderer.DynamicInput.HasToolScalarInput)
+            if (e.Key == Key.Tab)
             {
-                ToggleMhaOrientation();
-                activeMha.RefreshLivePreview();
+                if (_activeTool is MhaTrimmerTool activeMha && !_renderer.DynamicInput.HasToolScalarInput)
+                {
+                    ToggleMhaOrientation();
+                    activeMha.RefreshLivePreview();
+                }
+                else
+                {
+                    // Boşta Tab tuşuna basıldığında WPF'nin odağı sağ paneldeki kutulara kaçırmasını engelle
+                    CanvasHost.Focus();
+                }
                 e.Handled = true;
                 return;
             }
@@ -1943,39 +2009,13 @@ namespace NMDRAW.UI
             SyncModesFromStatusBar();
             bool newState = label == "OSNAP" ? StatusBar.IsSnapEnabled
                 : label == "GRID" ? StatusBar.IsGridEnabled
-                : label == "ORTHO" ? StatusBar.IsOrthoEnabled
+                : label == "EKSEN (ORTHO)" ? StatusBar.IsOrthoEnabled
                 : label == "GRID SNAP" ? StatusBar.IsGridSnapEnabled
                 : label == "POLAR TRACKING" ? StatusBar.IsPolarEnabled
                 : label == "OSNAP TRACKING" ? StatusBar.IsOsnapTrackEnabled
                 : StatusBar.IsDynamicInputEnabled;
 
             CommandLine.AppendLog(label + ": " + (newState ? "AÇIK" : "KAPALI"));
-            RefreshDynamicLockedPreview();
-        }
-
-        private void QuickOrthoToggle_Click(object sender, RoutedEventArgs e)
-        {
-            if (_suppressModeSync) return;
-            StatusBar.IsOrthoEnabled = RbQuickOrtho.IsChecked == true;
-            SyncModesFromStatusBar();
-            CommandLine.AppendLog("EKSEN KİLİDİ (ORTHO - F8): " + (StatusBar.IsOrthoEnabled ? "AÇIK" : "KAPALI"));
-            RefreshDynamicLockedPreview();
-            CanvasHost.Focus();
-        }
-
-        private void RibbonHelperToggle_Click(object sender, RoutedEventArgs e)
-        {
-            if (_suppressModeSync) return;
-
-            if (sender == RbToggleGrid) StatusBar.IsGridEnabled = RbToggleGrid.IsChecked == true;
-            else if (sender == RbToggleGridSnap) StatusBar.IsGridSnapEnabled = RbToggleGridSnap.IsChecked == true;
-            else if (sender == RbToggleSnap) StatusBar.IsSnapEnabled = RbToggleSnap.IsChecked == true;
-            else if (sender == RbToggleOrtho) StatusBar.IsOrthoEnabled = RbToggleOrtho.IsChecked == true;
-            else if (sender == RbTogglePolar) StatusBar.IsPolarEnabled = RbTogglePolar.IsChecked == true;
-            else if (sender == RbToggleOtrack) StatusBar.IsOsnapTrackEnabled = RbToggleOtrack.IsChecked == true;
-            else if (sender == RbToggleDyn) StatusBar.IsDynamicInputEnabled = RbToggleDyn.IsChecked == true;
-
-            SyncModesFromStatusBar();
             RefreshDynamicLockedPreview();
             CanvasHost.Focus();
         }
@@ -1994,17 +2034,6 @@ namespace NMDRAW.UI
 
             if (!StatusBar.IsDynamicInputEnabled)
                 _renderer.DynamicInput.ClearCommandPopup();
-
-            _suppressModeSync = true;
-            RbToggleGrid.IsChecked = StatusBar.IsGridEnabled;
-            RbToggleGridSnap.IsChecked = StatusBar.IsGridSnapEnabled;
-            RbToggleSnap.IsChecked = StatusBar.IsSnapEnabled;
-            RbToggleOrtho.IsChecked = StatusBar.IsOrthoEnabled;
-            if (RbQuickOrtho != null) RbQuickOrtho.IsChecked = StatusBar.IsOrthoEnabled;
-            RbTogglePolar.IsChecked = StatusBar.IsPolarEnabled;
-            RbToggleOtrack.IsChecked = StatusBar.IsOsnapTrackEnabled;
-            RbToggleDyn.IsChecked = StatusBar.IsDynamicInputEnabled;
-            _suppressModeSync = false;
 
             RefreshDynamicLockedPreview();
         }
@@ -2146,40 +2175,16 @@ namespace NMDRAW.UI
         private void BtnNest_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("NEST");
         private void BtnScreenshot_Click(object sender, RoutedEventArgs e) => CaptureAutoFitScreenshotDialog();
 
-        private void TxtMhaLenHome_TextChanged(object sender, TextChangedEventArgs e)
+        private void TxtMhaLen_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (_suppressMhaEvents || TxtMhaLenCnc == null) return;
-            _suppressMhaEvents = true;
-            TxtMhaLenCnc.Text = TxtMhaLenHome.Text;
-            _suppressMhaEvents = false;
-            ApplyMhaLengthFromText(TxtMhaLenHome.Text);
+            if (_suppressMhaEvents || TxtMhaLen == null) return;
+            ApplyMhaLengthFromText(TxtMhaLen.Text);
         }
 
-        private void TxtMhaLenCnc_TextChanged(object sender, TextChangedEventArgs e)
+        private void TxtMhaGap_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (_suppressMhaEvents || TxtMhaLenHome == null) return;
-            _suppressMhaEvents = true;
-            TxtMhaLenHome.Text = TxtMhaLenCnc.Text;
-            _suppressMhaEvents = false;
-            ApplyMhaLengthFromText(TxtMhaLenCnc.Text);
-        }
-
-        private void TxtMhaGapHome_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            if (_suppressMhaEvents || TxtMhaGapCnc == null) return;
-            _suppressMhaEvents = true;
-            TxtMhaGapCnc.Text = TxtMhaGapHome.Text;
-            _suppressMhaEvents = false;
-            ApplyMhaGapFromText(TxtMhaGapHome.Text);
-        }
-
-        private void TxtMhaGapCnc_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            if (_suppressMhaEvents || TxtMhaGapHome == null) return;
-            _suppressMhaEvents = true;
-            TxtMhaGapHome.Text = TxtMhaGapCnc.Text;
-            _suppressMhaEvents = false;
-            ApplyMhaGapFromText(TxtMhaGapCnc.Text);
+            if (_suppressMhaEvents || TxtMhaGap == null) return;
+            ApplyMhaGapFromText(TxtMhaGap.Text);
         }
 
         private void ApplyMhaLengthFromText(string raw)
@@ -2223,14 +2228,11 @@ namespace NMDRAW.UI
             _suppressMhaEvents = true;
             string lenStr = MhaTrimmerTool.CurrentLength.ToString("0.###", CultureInfo.InvariantCulture);
             string gapStr = MhaTrimmerTool.CurrentGap.ToString("0.####", CultureInfo.InvariantCulture);
-            if (TxtMhaLenHome != null && !TxtMhaLenHome.IsKeyboardFocused) TxtMhaLenHome.Text = lenStr;
-            if (TxtMhaLenCnc != null && !TxtMhaLenCnc.IsKeyboardFocused) TxtMhaLenCnc.Text = lenStr;
-            if (TxtMhaGapHome != null && !TxtMhaGapHome.IsKeyboardFocused) TxtMhaGapHome.Text = gapStr;
-            if (TxtMhaGapCnc != null && !TxtMhaGapCnc.IsKeyboardFocused) TxtMhaGapCnc.Text = gapStr;
+            if (TxtMhaLen != null && !TxtMhaLen.IsKeyboardFocused) TxtMhaLen.Text = lenStr;
+            if (TxtMhaGap != null && !TxtMhaGap.IsKeyboardFocused) TxtMhaGap.Text = gapStr;
 
             bool isVert = MhaTrimmerTool.CurrentOrientation == MhaOrientation.Vertical;
-            if (BtnMhaDirHome != null) BtnMhaDirHome.Content = isVert ? "↕ Dikey" : "↔ Yatay";
-            if (BtnMhaDirCnc != null) BtnMhaDirCnc.Content = isVert ? "↕ Yön: Dikey" : "↔ Yön: Yatay";
+            if (BtnMhaDir != null) BtnMhaDir.Content = isVert ? "↕ Yön: Dikey" : "↔ Yön: Yatay";
             _suppressMhaEvents = false;
         }
 
@@ -2833,12 +2835,19 @@ namespace NMDRAW.UI
         private void UpdateDefaultDxfUiState()
         {
             bool isReg = DxfFileAssociationService.IsRegisteredForCurrentExe();
-            if (BtnQuickDxfDefault != null)
+            var color = isReg
+                ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80))
+                : new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15));
+
+            if (TxtDefaultDxfIcon != null)
             {
-                BtnQuickDxfDefault.Content = isReg ? "✓ .DXF Varsayılan (NMDRAW)" : "📌 Varsayılan .DXF Yap";
-                BtnQuickDxfDefault.Foreground = isReg
-                    ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80))
-                    : new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15));
+                TxtDefaultDxfIcon.Text = isReg ? "✓" : "📌";
+                TxtDefaultDxfIcon.Foreground = color;
+            }
+            if (TxtDefaultDxfLabel != null)
+            {
+                TxtDefaultDxfLabel.Text = isReg ? ".DXF Aktif" : ".DXF Ata";
+                TxtDefaultDxfLabel.Foreground = color;
             }
         }
 
@@ -2966,6 +2975,7 @@ namespace NMDRAW.UI
                         CommandLine.AppendLog(status);
                     })));
 
+                App.ReleaseSingleInstance();
                 AppUpdateService.LaunchPreparedUpdater(cmdScript);
                 Application.Current.Shutdown();
             }
@@ -2993,16 +3003,26 @@ namespace NMDRAW.UI
 
         private void UpdateDocumentSummary()
         {
-            int lines = _document.Entities.OfType<CadLine>().Count();
-            int polys = _document.Entities.OfType<CadPolyline>().Count();
-            int circles = _document.Entities.OfType<CadCircle>().Count();
-            int arcs = _document.Entities.OfType<CadArc>().Count();
-            int dims = _document.Entities.OfType<CadDimension>().Count();
-            int texts = _document.Entities.OfType<CadText>().Count();
+            int lines = 0, polys = 0, circles = 0, arcs = 0, dims = 0, texts = 0;
+            var entities = _document.Entities;
+            int total = entities.Count;
+
+            for (int i = 0; i < total; i++)
+            {
+                switch (entities[i])
+                {
+                    case CadLine _: lines++; break;
+                    case CadPolyline _: polys++; break;
+                    case CadCircle _: circles++; break;
+                    case CadArc _: arcs++; break;
+                    case CadDimension _: dims++; break;
+                    case CadText _: texts++; break;
+                }
+            }
 
             DocSummaryText.Text = string.Format(
                 "Toplam Nesne : {0}\nLine         : {1}\nPolyline     : {2}\nCircle       : {3}\nArc          : {4}\nDimension    : {5}\nText         : {6}",
-                _document.Entities.Count,
+                total,
                 lines,
                 polys,
                 circles,
@@ -3269,6 +3289,7 @@ namespace NMDRAW.UI
                 if (_suppressPropertyEvents || _liveEditTarget != textEntity) return;
                 textEntity.Text = tb.Text;
                 _hasUncommittedLiveTextChange = true;
+                _renderer.InvalidateSceneCache();
                 SkiaCanvas.InvalidateVisual();
             };
 
@@ -3358,6 +3379,7 @@ namespace NMDRAW.UI
                 tb.Text = orig;
                 _suppressPropertyEvents = false;
             }
+            _renderer.InvalidateSceneCache();
             SkiaCanvas.InvalidateVisual();
         }
 
@@ -3642,6 +3664,7 @@ namespace NMDRAW.UI
                     tp.IsClosed = sp.IsClosed;
                     tp.Vertices.Clear();
                     tp.Vertices.AddRange(sp.Vertices);
+                    tp.InvalidateCache();
                     break;
 
                 case CadText tt when source is CadText st:

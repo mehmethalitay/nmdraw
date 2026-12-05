@@ -84,12 +84,17 @@ namespace NMDRAW.UI.Controls
             SetHistoryHeight(next);
         }
 
-        private void BtnToggleExpand_Click(object sender, RoutedEventArgs e)
+        public void ToggleExpand()
         {
             if (_isExpanded || HistoryRow.Height.Value > 110.0)
                 SetHistoryHeight(CompactHeight);
             else
                 SetHistoryHeight(ExpandedHeight);
+        }
+
+        private void BtnToggleExpand_Click(object sender, RoutedEventArgs e)
+        {
+            ToggleExpand();
         }
 
         public void SetHistoryHeight(double heightPx)

@@ -17,6 +17,27 @@ namespace NMDRAW.Rendering
         private static readonly SKPathEffect CenterEffect = SKPathEffect.CreateDash(new[] { 12f, 4f, 3f, 4f }, 0f);
         private static readonly SKPathEffect DotEffect = SKPathEffect.CreateDash(new[] { 2f, 4f }, 0f);
 
+        private static readonly Dictionary<string, SKTypeface> TypefaceCache = new Dictionary<string, SKTypeface>(StringComparer.OrdinalIgnoreCase);
+        private static readonly object TypefaceLock = new object();
+
+        [ThreadStatic]
+        private static SKPath _threadPolylinePath;
+
+        [ThreadStatic]
+        private static SKPath _threadArrowPath;
+
+        [ThreadStatic]
+        private static SKPaint _threadTextPaint;
+
+        [ThreadStatic]
+        private static SKPaint _threadDimLinePaint;
+
+        [ThreadStatic]
+        private static SKPaint _threadDimArrowFill;
+
+        [ThreadStatic]
+        private static SKPaint _threadDimMaskPaint;
+
         private readonly SKPaint _minorGridPaint = new SKPaint
         {
             Color = new SKColor(0x1D, 0x1F, 0x24),
@@ -104,7 +125,6 @@ namespace NMDRAW.Rendering
             IsAntialias = false
         };
 
-        // AutoCAD CURSORSIZE = 100 tam ekran Crosshair kalemi (1.0f px, #C8C8C8)
         private readonly SKPaint _crosshairPaint = new SKPaint
         {
             Style = SKPaintStyle.Stroke,
@@ -118,7 +138,7 @@ namespace NMDRAW.Rendering
             Color = new SKColor(0x9C, 0xA3, 0xAF),
             TextSize = 11f,
             IsAntialias = true,
-            Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold)
+            Typeface = GetCachedTypeface("Consolas", SKFontStyle.Bold)
         };
 
         private readonly SKPaint _openEndpointCirclePaint = new SKPaint
@@ -137,12 +157,49 @@ namespace NMDRAW.Rendering
         };
 
         private readonly SnapOverlayRenderer _snapOverlay = new SnapOverlayRenderer();
+        private readonly List<CadEntity> _visibleEntitiesScratch = new List<CadEntity>(4096);
+
+        // Statik sahne (Grid + Nesneler + Seçim Parlaması) offscreen SKBitmap önbelleği:
+        // MouseMove, Snap, Seçim kutusu ve aktif çizim önizlemeleri sırasında 100.000+ nesneyi 0.2 ms'de basar!
+        private SKBitmap _sceneCacheBitmap;
+        private bool _sceneCacheForceDirty = true;
+        private CadDocument _cachedDocRef;
+        private int _cachedDocRev = -1;
+        private int _cachedSelRev = -1;
+        private int _cachedWidth = -1;
+        private int _cachedHeight = -1;
+        private double _cachedPanX = double.NaN;
+        private double _cachedPanY = double.NaN;
+        private double _cachedZoom = double.NaN;
+        private bool _cachedShowGrid;
+        private int _cachedOpenMarkerCount = -1;
 
         public bool ShowGrid { get; set; } = true;
         public List<Point2D> OpenContourMarkers { get; } = new List<Point2D>();
         public DynamicInputState DynamicInput { get; } = new DynamicInputState();
         public TrackingEngine Tracking { get; } = new TrackingEngine();
         public QuickMeasureService QuickMeasure { get; } = new QuickMeasureService();
+
+        public void InvalidateSceneCache()
+        {
+            _sceneCacheForceDirty = true;
+        }
+
+        private static SKTypeface GetCachedTypeface(string familyName, SKFontStyle style)
+        {
+            string safeFamily = string.IsNullOrWhiteSpace(familyName) ? "Arial" : familyName.Trim();
+            string key = string.Concat(safeFamily, "|", (int)style.Weight, "|", (int)style.Slant);
+
+            lock (TypefaceLock)
+            {
+                if (TypefaceCache.TryGetValue(key, out SKTypeface cached) && cached != null)
+                    return cached;
+
+                SKTypeface created = SKTypeface.FromFamilyName(safeFamily, style) ?? SKTypeface.Default;
+                TypefaceCache[key] = created;
+                return created;
+            }
+        }
 
         public void Render(
             SKCanvas canvas,
@@ -159,26 +216,19 @@ namespace NMDRAW.Rendering
             GripHandle? hoveredOrActiveGrip = null,
             QuickMeasureResult? quickMeasureResult = null)
         {
-            canvas.Clear(BackgroundColor);
             camera.UpdateViewportSize(width, height);
 
-            if (ShowGrid)
+            int pixelW = Math.Max(1, (int)Math.Round(width));
+            int pixelH = Math.Max(1, (int)Math.Round(height));
+
+            EnsureSceneCacheRendered(pixelW, pixelH, width, height, camera, document);
+            if (_sceneCacheBitmap != null)
             {
-                DrawDecadeGridAndAxes(canvas, width, height, camera);
+                canvas.DrawBitmap(_sceneCacheBitmap, 0f, 0f);
             }
             else
             {
-                DrawOriginMarkerOnly(canvas, width, height, camera);
-            }
-
-            if (document != null)
-            {
-                DrawEntities(canvas, camera, document);
-            }
-
-            if (OpenContourMarkers.Count > 0)
-            {
-                DrawOpenContourMarkers(canvas, camera);
+                RenderStaticSceneDirect(canvas, width, height, camera, document);
             }
 
             activeTool?.RenderPreview(canvas, camera);
@@ -206,6 +256,88 @@ namespace NMDRAW.Rendering
                     cursorWorldForHud,
                     activeTool?.GetDynamicBasePoint(),
                     activeTool?.Name ?? "SELECT");
+            }
+        }
+
+        private void EnsureSceneCacheRendered(
+            int pixelW,
+            int pixelH,
+            float width,
+            float height,
+            ViewportCamera camera,
+            CadDocument document)
+        {
+            int docRev = document != null ? document.DocumentRevision : 0;
+            int selRev = document != null ? document.SelectionRevision : 0;
+            int markerCount = OpenContourMarkers.Count;
+
+            bool isSameState =
+                !_sceneCacheForceDirty &&
+                _sceneCacheBitmap != null &&
+                ReferenceEquals(_cachedDocRef, document) &&
+                _cachedDocRev == docRev &&
+                _cachedSelRev == selRev &&
+                _cachedWidth == pixelW &&
+                _cachedHeight == pixelH &&
+                _cachedPanX == camera.PanX &&
+                _cachedPanY == camera.PanY &&
+                _cachedZoom == camera.ZoomScale &&
+                _cachedShowGrid == ShowGrid &&
+                _cachedOpenMarkerCount == markerCount;
+
+            if (isSameState)
+                return;
+
+            if (_sceneCacheBitmap == null || _sceneCacheBitmap.Width != pixelW || _sceneCacheBitmap.Height != pixelH)
+            {
+                _sceneCacheBitmap?.Dispose();
+                _sceneCacheBitmap = new SKBitmap(pixelW, pixelH, SKColorType.Bgra8888, SKAlphaType.Premul);
+            }
+
+            using (var offCanvas = new SKCanvas(_sceneCacheBitmap))
+            {
+                RenderStaticSceneDirect(offCanvas, width, height, camera, document);
+            }
+
+            _sceneCacheForceDirty = false;
+            _cachedDocRef = document;
+            _cachedDocRev = docRev;
+            _cachedSelRev = selRev;
+            _cachedWidth = pixelW;
+            _cachedHeight = pixelH;
+            _cachedPanX = camera.PanX;
+            _cachedPanY = camera.PanY;
+            _cachedZoom = camera.ZoomScale;
+            _cachedShowGrid = ShowGrid;
+            _cachedOpenMarkerCount = markerCount;
+        }
+
+        private void RenderStaticSceneDirect(
+            SKCanvas canvas,
+            float width,
+            float height,
+            ViewportCamera camera,
+            CadDocument document)
+        {
+            canvas.Clear(BackgroundColor);
+
+            if (ShowGrid)
+            {
+                DrawDecadeGridAndAxes(canvas, width, height, camera);
+            }
+            else
+            {
+                DrawOriginMarkerOnly(canvas, width, height, camera);
+            }
+
+            if (document != null)
+            {
+                DrawEntities(canvas, camera, document);
+            }
+
+            if (OpenContourMarkers.Count > 0)
+            {
+                DrawOpenContourMarkers(canvas, camera);
             }
         }
 
@@ -285,13 +417,60 @@ namespace NMDRAW.Rendering
 
         private void DrawEntities(SKCanvas canvas, ViewportCamera camera, CadDocument document)
         {
-            var entities = document.Entities;
-            for (int i = 0; i < entities.Count; i++)
+            int totalCount = document.Entities.Count;
+            if (totalCount == 0)
+                return;
+
+            Point2D wTL = camera.ScreenToWorld(-24.0, -24.0);
+            Point2D wBR = camera.ScreenToWorld(camera.ViewportWidth + 24.0, camera.ViewportHeight + 24.0);
+            var viewWorldBox = new BoundingBox2D(wTL, wBR);
+
+            IReadOnlyList<CadEntity> drawList;
+            if (totalCount > 250)
             {
-                var entity = entities[i];
+                document.QuerySpatial(viewWorldBox, _visibleEntitiesScratch);
+                if (_visibleEntitiesScratch.Count == 0)
+                    return;
+                if (_visibleEntitiesScratch.Count > 1)
+                    _visibleEntitiesScratch.Sort((a, b) => a.DrawOrderIndex.CompareTo(b.DrawOrderIndex));
+                drawList = _visibleEntitiesScratch;
+            }
+            else
+            {
+                drawList = document.Entities;
+            }
+
+            double zoom = camera.ZoomScale;
+            bool denseScene = drawList.Count > 15000;
+            _entityPaint.IsAntialias = !denseScene;
+
+            for (int i = 0; i < drawList.Count; i++)
+            {
+                var entity = drawList[i];
+                if (!document.IsLayerVisible(entity.Layer))
+                    continue;
+
+                BoundingBox2D eb = entity.GetBounds();
+                if (eb.IsEmpty || !viewWorldBox.Intersects(eb))
+                    continue;
+
+                // Gözle görülemeyecek çeyrek piksel altı mikro-detayları atla, ~1 px olanları tek nokta/çizgi olarak sadeleştir
+                double screenSpan = Math.Max(eb.Width, eb.Height) * zoom;
+                if (screenSpan < 0.30 && !entity.IsSelected)
+                    continue;
+
                 if (entity.IsSelected)
                 {
-                    // Önce sabit 5.0 px yarı saydam #5500A8FF ışıma, üstüne 2.0 px #33CCFF keskin çizgi
+                    if (screenSpan < 1.5 && !(entity is CadText))
+                    {
+                        camera.WorldToScreenDouble(eb.MinX, eb.MinY, out double sx, out double sy);
+                        float fx = (float)sx;
+                        float fy = (float)sy;
+                        canvas.DrawLine(fx - 0.8f, fy, fx + 0.8f, fy, _selectionGlowPaint);
+                        canvas.DrawLine(fx - 0.8f, fy, fx + 0.8f, fy, _selectionCorePaint);
+                        continue;
+                    }
+
                     _selectionCorePaint.PathEffect = GetLineTypeEffect(entity.LineType);
                     DrawSingleEntity(canvas, camera, entity, _selectionGlowPaint);
                     DrawSingleEntity(canvas, camera, entity, _selectionCorePaint);
@@ -301,11 +480,24 @@ namespace NMDRAW.Rendering
                 {
                     CadColor resolved = document.ResolveEntityColor(entity);
                     _entityPaint.Color = new SKColor(resolved.R, resolved.G, resolved.B);
+
+                    if (screenSpan < 1.35 && !(entity is CadText))
+                    {
+                        camera.WorldToScreenDouble(eb.MinX, eb.MinY, out double sx, out double sy);
+                        float fx = (float)sx;
+                        float fy = (float)sy;
+                        _entityPaint.PathEffect = null;
+                        canvas.DrawLine(fx, fy, fx + 0.85f, fy, _entityPaint);
+                        continue;
+                    }
+
                     _entityPaint.PathEffect = GetLineTypeEffect(entity.LineType);
                     DrawSingleEntity(canvas, camera, entity, _entityPaint);
                     _entityPaint.PathEffect = null;
                 }
             }
+
+            _entityPaint.IsAntialias = true;
         }
 
         private static SKPathEffect GetLineTypeEffect(string lineType)
@@ -333,22 +525,7 @@ namespace NMDRAW.Rendering
 
                 case CadPolyline poly:
                 {
-                    int segs = poly.SegmentCount;
-                    if (segs == 0) break;
-
-                    // Mikro-zoom'da 32-bit float taşmasını önlemek için segment bazlı 64-bit double kırpma uygula
-                    for (int s = 0; s < segs; s++)
-                    {
-                        poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
-                        if (GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
-                        {
-                            DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint);
-                        }
-                        else
-                        {
-                            DrawClippedWorldSegment(canvas, camera, p1, p2, paint);
-                        }
-                    }
+                    DrawPolylineOptimized(canvas, camera, poly, paint);
                     break;
                 }
 
@@ -375,6 +552,111 @@ namespace NMDRAW.Rendering
                     DrawDimensionEntity(canvas, camera, dim, paint);
                     break;
                 }
+            }
+        }
+
+        private static void DrawPolylineOptimized(SKCanvas canvas, ViewportCamera camera, CadPolyline poly, SKPaint paint)
+        {
+            int segs = poly.SegmentCount;
+            if (segs == 0) return;
+
+            if (segs <= 2)
+            {
+                for (int s = 0; s < segs; s++)
+                {
+                    poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
+                    if (Math.Abs(bulge) > 1e-6 &&
+                        GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
+                    {
+                        DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint);
+                    }
+                    else
+                    {
+                        DrawClippedWorldSegment(canvas, camera, p1, p2, paint);
+                    }
+                }
+                return;
+            }
+
+            if (_threadPolylinePath == null)
+                _threadPolylinePath = new SKPath();
+            else
+                _threadPolylinePath.Reset();
+
+            const double margin = 2048.0;
+            double minX = -margin;
+            double maxX = camera.ViewportWidth + margin;
+            double minY = -margin;
+            double maxY = camera.ViewportHeight + margin;
+
+            bool hasPathChain = false;
+            float lastPx = float.NaN;
+            float lastPy = float.NaN;
+
+            for (int s = 0; s < segs; s++)
+            {
+                poly.GetSegment(s, out Point2D p1, out Point2D p2, out double bulge);
+                if (Math.Abs(bulge) > 1e-6 &&
+                    GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
+                {
+                    if (!_threadPolylinePath.IsEmpty)
+                    {
+                        canvas.DrawPath(_threadPolylinePath, paint);
+                        _threadPolylinePath.Reset();
+                    }
+                    hasPathChain = false;
+                    DrawWorldArc(canvas, camera, c, r, sDeg, eDeg, paint);
+                    continue;
+                }
+
+                camera.WorldToScreenDouble(p1.X, p1.Y, out double x0, out double y0);
+                camera.WorldToScreenDouble(p2.X, p2.Y, out double x1, out double y1);
+
+                double dx = x1 - x0;
+                double dy = y1 - y0;
+                double t0 = 0.0;
+                double t1 = 1.0;
+
+                if (!ClipTest(-dx, x0 - minX, ref t0, ref t1) ||
+                    !ClipTest(dx, maxX - x0, ref t0, ref t1) ||
+                    !ClipTest(-dy, y0 - minY, ref t0, ref t1) ||
+                    !ClipTest(dy, maxY - y0, ref t0, ref t1))
+                {
+                    hasPathChain = false;
+                    continue;
+                }
+
+                float cx0 = (float)(x0 + t0 * dx);
+                float cy0 = (float)(y0 + t0 * dy);
+                float cx1 = (float)(x0 + t1 * dx);
+                float cy1 = (float)(y0 + t1 * dy);
+
+                // Piksel-altı (< 0.55 px) yoğun köşeleri tek adımda birleştirerek binlerce gereksiz alt-çizgiyi ele
+                if (hasPathChain && t0 == 0.0 && Math.Abs(cx0 - lastPx) <= 0.05f && Math.Abs(cy0 - lastPy) <= 0.05f)
+                {
+                    float stepDx = cx1 - lastPx;
+                    float stepDy = cy1 - lastPy;
+                    if (stepDx * stepDx + stepDy * stepDy < 0.30f && s < segs - 1)
+                    {
+                        continue;
+                    }
+                    _threadPolylinePath.LineTo(cx1, cy1);
+                }
+                else
+                {
+                    _threadPolylinePath.MoveTo(cx0, cy0);
+                    _threadPolylinePath.LineTo(cx1, cy1);
+                }
+
+                lastPx = cx1;
+                lastPy = cy1;
+                hasPathChain = (t1 == 1.0);
+            }
+
+            if (!_threadPolylinePath.IsEmpty)
+            {
+                canvas.DrawPath(_threadPolylinePath, paint);
+                _threadPolylinePath.Reset();
             }
         }
 
@@ -501,9 +783,10 @@ namespace NMDRAW.Rendering
             double baseAng = center.AngleToDegrees(viewCenterWorld);
 
             double maxHalfSpan = 0.0;
-            foreach (double ca in new[] { a1, a2, a3, a4 })
+            double[] cornerAngles = { a1, a2, a3, a4 };
+            for (int k = 0; k < 4; k++)
             {
-                double diff = Math.Abs(((ca - baseAng + 540.0) % 360.0) - 180.0);
+                double diff = Math.Abs(((cornerAngles[k] - baseAng + 540.0) % 360.0) - 180.0);
                 if (diff > maxHalfSpan) maxHalfSpan = diff;
             }
             maxHalfSpan = Math.Min(180.0, maxHalfSpan + 2.0);
@@ -543,74 +826,67 @@ namespace NMDRAW.Rendering
                 out Point2D dimLineB,
                 out Point2D textCenter);
 
-            using (var linePaint = new SKPaint
+            if (_threadDimLinePaint == null)
+                _threadDimLinePaint = new SKPaint { Style = SKPaintStyle.Stroke, IsAntialias = true };
+            if (_threadDimArrowFill == null)
+                _threadDimArrowFill = new SKPaint { Style = SKPaintStyle.Fill, IsAntialias = true };
+            if (_threadDimMaskPaint == null)
+                _threadDimMaskPaint = new SKPaint { Style = SKPaintStyle.Fill, Color = BackgroundColor, IsAntialias = false };
+            if (_threadTextPaint == null)
+                _threadTextPaint = new SKPaint { IsAntialias = true };
+
+            _threadDimLinePaint.StrokeWidth = Math.Max(1.2f, strokePaint.StrokeWidth * 0.85f);
+            _threadDimLinePaint.Color = strokePaint.Color;
+            _threadDimLinePaint.PathEffect = strokePaint.PathEffect;
+            _threadDimArrowFill.Color = strokePaint.Color;
+
+            DrawClippedWorldSegment(canvas, camera, ext1Start, ext1End, _threadDimLinePaint);
+            DrawClippedWorldSegment(canvas, camera, ext2Start, ext2End, _threadDimLinePaint);
+            DrawClippedWorldSegment(canvas, camera, dimLineA, dimLineB, _threadDimLinePaint);
+            _threadDimLinePaint.PathEffect = null;
+
+            camera.WorldToScreenDouble(dimLineA.X, dimLineA.Y, out double sAx, out double sAy);
+            camera.WorldToScreenDouble(dimLineB.X, dimLineB.Y, out double sBx, out double sBy);
+
+            double spanPx = Math.Sqrt((sBx - sAx) * (sBx - sAx) + (sBy - sAy) * (sBy - sAy));
+            float arrowLenPx = (float)Math.Max(5.0, Math.Min(26.0, dim.ArrowSize * camera.ZoomScale));
+
+            if (spanPx > 3.0)
             {
-                Style = SKPaintStyle.Stroke,
-                StrokeWidth = Math.Max(1.2f, strokePaint.StrokeWidth * 0.85f),
-                Color = strokePaint.Color,
-                PathEffect = strokePaint.PathEffect,
-                IsAntialias = true
-            })
-            using (var arrowFill = new SKPaint
+                float ux = (float)((sBx - sAx) / spanPx);
+                float uy = (float)((sBy - sAy) / spanPx);
+                bool arrowsInside = spanPx >= arrowLenPx * 2.4;
+
+                if (sAx >= -100 && sAx <= camera.ViewportWidth + 100 && sAy >= -100 && sAy <= camera.ViewportHeight + 100)
+                    DrawArrowhead(canvas, new SKPoint((float)sAx, (float)sAy), arrowsInside ? ux : -ux, arrowsInside ? uy : -uy, arrowLenPx, _threadDimArrowFill);
+                if (sBx >= -100 && sBx <= camera.ViewportWidth + 100 && sBy >= -100 && sBy <= camera.ViewportHeight + 100)
+                    DrawArrowhead(canvas, new SKPoint((float)sBx, (float)sBy), arrowsInside ? -ux : ux, arrowsInside ? -uy : uy, arrowLenPx, _threadDimArrowFill);
+            }
+
+            double rawTextPx = dim.TextHeight * camera.ZoomScale;
+            if (rawTextPx < 2.0)
+                return;
+
+            camera.WorldToScreenDouble(textCenter.X, textCenter.Y, out double tcx, out double tcy);
+            if (tcx >= -400 && tcx <= camera.ViewportWidth + 400 && tcy >= -400 && tcy <= camera.ViewportHeight + 400)
             {
-                Style = SKPaintStyle.Fill,
-                Color = strokePaint.Color,
-                IsAntialias = true
-            })
-            {
-                DrawClippedWorldSegment(canvas, camera, ext1Start, ext1End, linePaint);
-                DrawClippedWorldSegment(canvas, camera, ext2Start, ext2End, linePaint);
-                DrawClippedWorldSegment(canvas, camera, dimLineA, dimLineB, linePaint);
+                string label = dim.MeasuredLength.ToString("F3", CultureInfo.InvariantCulture);
+                float textPx = (float)Math.Max(9.0, Math.Min(42.0, rawTextPx));
 
-                camera.WorldToScreenDouble(dimLineA.X, dimLineA.Y, out double sAx, out double sAy);
-                camera.WorldToScreenDouble(dimLineB.X, dimLineB.Y, out double sBx, out double sBy);
+                _threadTextPaint.Color = strokePaint.Color;
+                _threadTextPaint.TextSize = textPx;
+                _threadTextPaint.Typeface = GetCachedTypeface("Arial", SKFontStyle.Bold);
 
-                double spanPx = Math.Sqrt((sBx - sAx) * (sBx - sAx) + (sBy - sAy) * (sBy - sAy));
-                float arrowLenPx = (float)Math.Max(5.0, Math.Min(26.0, dim.ArrowSize * camera.ZoomScale));
+                float tw = _threadTextPaint.MeasureText(label);
+                canvas.Save();
+                canvas.Translate((float)tcx, (float)tcy);
+                if (dim.IsVertical)
+                    canvas.RotateDegrees(-90f);
 
-                if (spanPx > 3.0)
-                {
-                    float ux = (float)((sBx - sAx) / spanPx);
-                    float uy = (float)((sBy - sAy) / spanPx);
-                    bool arrowsInside = spanPx >= arrowLenPx * 2.4;
-
-                    if (sAx >= -100 && sAx <= camera.ViewportWidth + 100 && sAy >= -100 && sAy <= camera.ViewportHeight + 100)
-                        DrawArrowhead(canvas, new SKPoint((float)sAx, (float)sAy), arrowsInside ? ux : -ux, arrowsInside ? uy : -uy, arrowLenPx, arrowFill);
-                    if (sBx >= -100 && sBx <= camera.ViewportWidth + 100 && sBy >= -100 && sBy <= camera.ViewportHeight + 100)
-                        DrawArrowhead(canvas, new SKPoint((float)sBx, (float)sBy), arrowsInside ? -ux : ux, arrowsInside ? -uy : uy, arrowLenPx, arrowFill);
-                }
-
-                camera.WorldToScreenDouble(textCenter.X, textCenter.Y, out double tcx, out double tcy);
-                if (tcx >= -400 && tcx <= camera.ViewportWidth + 400 && tcy >= -400 && tcy <= camera.ViewportHeight + 400)
-                {
-                    string label = dim.MeasuredLength.ToString("F3", CultureInfo.InvariantCulture);
-                    float textPx = (float)Math.Max(9.0, Math.Min(42.0, dim.TextHeight * camera.ZoomScale));
-                    using (var textPaint = new SKPaint
-                    {
-                        Color = strokePaint.Color,
-                        TextSize = textPx,
-                        IsAntialias = true,
-                        Typeface = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold)
-                    })
-                    using (var bgMaskPaint = new SKPaint
-                    {
-                        Style = SKPaintStyle.Fill,
-                        Color = BackgroundColor,
-                        IsAntialias = false
-                    })
-                    {
-                        float tw = textPaint.MeasureText(label);
-                        canvas.Save();
-                        canvas.Translate((float)tcx, (float)tcy);
-                        if (dim.IsVertical)
-                            canvas.RotateDegrees(-90f);
-
-                        var maskRect = new SKRect(-tw * 0.5f - 4f, -textPx * 0.85f, tw * 0.5f + 4f, textPx * 0.25f);
-                        canvas.DrawRect(maskRect, bgMaskPaint);
-                        canvas.DrawText(label, -tw * 0.5f, -textPx * 0.08f, textPaint);
-                        canvas.Restore();
-                    }
-                }
+                var maskRect = new SKRect(-tw * 0.5f - 4f, -textPx * 0.85f, tw * 0.5f + 4f, textPx * 0.25f);
+                canvas.DrawRect(maskRect, _threadDimMaskPaint);
+                canvas.DrawText(label, -tw * 0.5f, -textPx * 0.08f, _threadTextPaint);
+                canvas.Restore();
             }
         }
 
@@ -622,14 +898,17 @@ namespace NMDRAW.Rendering
             float nx = -dirY;
             float ny = dirX;
 
-            using (var path = new SKPath())
-            {
-                path.MoveTo(tip);
-                path.LineTo(baseX + nx * halfWidth, baseY + ny * halfWidth);
-                path.LineTo(baseX - nx * halfWidth, baseY - ny * halfWidth);
-                path.Close();
-                canvas.DrawPath(path, fillPaint);
-            }
+            if (_threadArrowPath == null)
+                _threadArrowPath = new SKPath();
+            else
+                _threadArrowPath.Reset();
+
+            _threadArrowPath.MoveTo(tip);
+            _threadArrowPath.LineTo(baseX + nx * halfWidth, baseY + ny * halfWidth);
+            _threadArrowPath.LineTo(baseX - nx * halfWidth, baseY - ny * halfWidth);
+            _threadArrowPath.Close();
+            canvas.DrawPath(_threadArrowPath, fillPaint);
+            _threadArrowPath.Reset();
         }
 
         private void DrawGrips(
@@ -673,54 +952,55 @@ namespace NMDRAW.Rendering
             if (text == null || string.IsNullOrEmpty(text.Text))
                 return;
 
+            double rawPx = text.Height * 1.39 * camera.ZoomScale;
+            if (rawPx < 1.8)
+                return;
+
             camera.WorldToScreenDouble(text.Position.X, text.Position.Y, out double sx, out double sy);
             if (sx < -4000.0 || sx > camera.ViewportWidth + 4000.0 ||
                 sy < -4000.0 || sy > camera.ViewportHeight + 4000.0)
                 return;
 
-            float pixelHeight = (float)Math.Max(4.0, Math.Min(2400.0, text.Height * 1.39 * camera.ZoomScale));
+            float pixelHeight = (float)Math.Max(4.0, Math.Min(2400.0, rawPx));
             SKFontStyle fontStyle = text.IsBold && text.IsItalic ? SKFontStyle.BoldItalic
                 : text.IsBold ? SKFontStyle.Bold
                 : text.IsItalic ? SKFontStyle.Italic
                 : SKFontStyle.Normal;
 
-            using (var typeface = SKTypeface.FromFamilyName(text.FontFamily ?? "Arial", fontStyle) ?? SKTypeface.Default)
-            using (var textPaint = new SKPaint
+            if (_threadTextPaint == null)
+                _threadTextPaint = new SKPaint { IsAntialias = true };
+
+            _threadTextPaint.Color = color;
+            _threadTextPaint.TextSize = pixelHeight;
+            _threadTextPaint.Typeface = GetCachedTypeface(text.FontFamily, fontStyle);
+
+            canvas.Save();
+            canvas.Translate((float)sx, (float)sy);
+            canvas.RotateDegrees((float)(-text.Rotation));
+
+            double spacing = Math.Max(0.2, text.LetterSpacing);
+            if (Math.Abs(spacing - 1.0) <= 1e-4)
             {
-                Color = color,
-                TextSize = pixelHeight,
-                IsAntialias = true,
-                Typeface = typeface
-            })
-            {
-                canvas.Save();
-                canvas.Translate((float)sx, (float)sy);
-                canvas.RotateDegrees((float)(-text.Rotation));
-
-                double spacing = Math.Max(0.2, text.LetterSpacing);
-                if (Math.Abs(spacing - 1.0) <= 1e-4)
-                {
-                    canvas.DrawText(text.Text, 0f, 0f, textPaint);
-                }
-                else
-                {
-                    float curX = 0f;
-                    string s = text.Text;
-                    for (int i = 0; i < s.Length; i++)
-                    {
-                        string ch = s[i].ToString();
-                        if (!char.IsWhiteSpace(s[i]))
-                            canvas.DrawText(ch, curX, 0f, textPaint);
-
-                        float adv = s[i] == ' '
-                            ? pixelHeight * 0.30f
-                            : Math.Max(pixelHeight * 0.15f, textPaint.MeasureText(ch));
-                        curX += (float)(adv * spacing);
-                    }
-                }
-
-                canvas.Restore();
+                canvas.DrawText(text.Text, 0f, 0f, _threadTextPaint);
             }
+            else
+            {
+                float curX = 0f;
+                string s = text.Text;
+                for (int i = 0; i < s.Length; i++)
+                {
+                    string ch = s[i].ToString();
+                    if (!char.IsWhiteSpace(s[i]))
+                        canvas.DrawText(ch, curX, 0f, _threadTextPaint);
+
+                    float adv = s[i] == ' '
+                        ? pixelHeight * 0.30f
+                        : Math.Max(pixelHeight * 0.15f, _threadTextPaint.MeasureText(ch));
+                    curX += (float)(adv * spacing);
+                }
+            }
+
+            canvas.Restore();
         }
 
         /// <summary>

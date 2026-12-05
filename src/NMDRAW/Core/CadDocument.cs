@@ -9,11 +9,21 @@ namespace NMDRAW.Core
     public class CadDocument
     {
         private readonly List<CadEntity> _entities = new List<CadEntity>();
+        private readonly HashSet<CadEntity> _entitySet = new HashSet<CadEntity>();
         private readonly Dictionary<string, CadLayer> _layerMap = new Dictionary<string, CadLayer>(StringComparer.OrdinalIgnoreCase);
+
+        private readonly SpatialIndex2D _spatialIndex = new SpatialIndex2D();
+        private readonly List<CadEntity> _queryScratch = new List<CadEntity>(128);
+        private bool _spatialIndexDirty = true;
+        private BoundingBox2D _cachedExtents = BoundingBox2D.Empty;
+        private bool _extentsDirty = true;
 
         public IReadOnlyList<CadEntity> Entities => _entities;
         public List<CadLayer> Layers { get; } = new List<CadLayer>();
         public UndoRedoManager UndoRedo { get; } = new UndoRedoManager();
+
+        public int DocumentRevision { get; private set; } = 1;
+        public int SelectionRevision { get; private set; } = 1;
 
         public string ActiveLayerName { get; set; } = "0";
         public CadColor ActiveColor { get; set; } = CadColor.ByLayer;
@@ -30,9 +40,49 @@ namespace NMDRAW.Core
             UndoRedo.StateChanged += (s, e) =>
             {
                 IsModified = true;
+                MarkGeometryDirty();
                 NotifyDocumentChanged();
                 NotifySelectionChanged();
             };
+        }
+
+        private void MarkGeometryDirty()
+        {
+            _spatialIndexDirty = true;
+            _extentsDirty = true;
+            unchecked { DocumentRevision++; }
+        }
+
+        private SpatialIndex2D EnsureSpatialIndex()
+        {
+            if (_spatialIndexDirty)
+            {
+                _spatialIndex.Rebuild(_entities);
+                _spatialIndexDirty = false;
+            }
+            return _spatialIndex;
+        }
+
+        public void QuerySpatial(BoundingBox2D queryBox, List<CadEntity> results)
+        {
+            EnsureSpatialIndex().Query(queryBox, results);
+        }
+
+        public bool ContainsEntity(CadEntity entity)
+        {
+            return entity != null && _entitySet.Contains(entity);
+        }
+
+        public bool IsLayerVisible(string layerName)
+        {
+            if (string.IsNullOrEmpty(layerName)) return true;
+            return !_layerMap.TryGetValue(layerName, out CadLayer layer) || layer.IsVisible;
+        }
+
+        public bool IsLayerSelectable(string layerName)
+        {
+            if (string.IsNullOrEmpty(layerName)) return true;
+            return !_layerMap.TryGetValue(layerName, out CadLayer layer) || (layer.IsVisible && !layer.IsLocked);
         }
 
         public void InitializeDefaultLayers()
@@ -109,8 +159,8 @@ namespace NMDRAW.Core
 
             if (applyActiveLayerColor)
             {
-                foreach (var e in list)
-                    PrepareNewEntity(e);
+                for (int i = 0; i < list.Count; i++)
+                    PrepareNewEntity(list[i]);
             }
 
             UndoRedo.ExecuteAction(new AddEntitiesAction(this, list, description));
@@ -133,22 +183,76 @@ namespace NMDRAW.Core
 
         internal void AddEntityInternal(CadEntity entity)
         {
-            if (!_entities.Contains(entity))
+            if (entity != null && _entitySet.Add(entity))
+            {
+                entity.DrawOrderIndex = _entities.Count;
                 _entities.Add(entity);
+                MarkGeometryDirty();
+            }
+        }
+
+        internal void AddEntitiesBulkInternal(IReadOnlyList<CadEntity> entities)
+        {
+            if (entities == null || entities.Count == 0) return;
+            bool addedAny = false;
+            for (int i = 0; i < entities.Count; i++)
+            {
+                var ent = entities[i];
+                if (ent != null && _entitySet.Add(ent))
+                {
+                    ent.DrawOrderIndex = _entities.Count;
+                    _entities.Add(ent);
+                    addedAny = true;
+                }
+            }
+            if (addedAny)
+                MarkGeometryDirty();
         }
 
         internal void RemoveEntityInternal(CadEntity entity)
         {
-            _entities.Remove(entity);
+            if (entity != null && _entitySet.Remove(entity))
+            {
+                _entities.Remove(entity);
+                MarkGeometryDirty();
+            }
+        }
+
+        internal void RemoveEntitiesBulkInternal(IReadOnlyList<CadEntity> entitiesToRemove)
+        {
+            if (entitiesToRemove == null || entitiesToRemove.Count == 0) return;
+
+            if (entitiesToRemove.Count == 1)
+            {
+                RemoveEntityInternal(entitiesToRemove[0]);
+                return;
+            }
+
+            var removeSet = new HashSet<CadEntity>(entitiesToRemove);
+            int removedCount = 0;
+            for (int i = 0; i < entitiesToRemove.Count; i++)
+            {
+                var ent = entitiesToRemove[i];
+                if (ent != null && _entitySet.Remove(ent))
+                    removedCount++;
+            }
+
+            if (removedCount > 0)
+            {
+                _entities.RemoveAll(e => removeSet.Contains(e));
+                MarkGeometryDirty();
+            }
         }
 
         public void ClearAll()
         {
             _entities.Clear();
+            _entitySet.Clear();
             InitializeDefaultLayers();
             UndoRedo.Clear();
             CurrentFilePath = null;
             IsModified = false;
+            MarkGeometryDirty();
             NotifyDocumentChanged();
             NotifySelectionChanged();
         }
@@ -156,24 +260,43 @@ namespace NMDRAW.Core
         public void LoadEntitiesDirect(IEnumerable<CadEntity> entities)
         {
             _entities.Clear();
+            _entitySet.Clear();
             if (entities != null)
-                _entities.AddRange(entities);
+            {
+                foreach (var ent in entities)
+                {
+                    if (ent != null && _entitySet.Add(ent))
+                    {
+                        ent.DrawOrderIndex = _entities.Count;
+                        _entities.Add(ent);
+                    }
+                }
+            }
             UndoRedo.Clear();
             IsModified = false;
+            MarkGeometryDirty();
             NotifyDocumentChanged();
             NotifySelectionChanged();
         }
 
         public List<CadEntity> GetSelectedEntities()
         {
-            return _entities.Where(e => e.IsSelected).ToList();
+            var result = new List<CadEntity>();
+            for (int i = 0; i < _entities.Count; i++)
+            {
+                var e = _entities[i];
+                if (e.IsSelected)
+                    result.Add(e);
+            }
+            return result;
         }
 
         public void ClearSelection()
         {
             bool anyChanged = false;
-            foreach (var e in _entities)
+            for (int i = 0; i < _entities.Count; i++)
             {
+                var e = _entities[i];
                 if (e.IsSelected)
                 {
                     e.IsSelected = false;
@@ -188,12 +311,50 @@ namespace NMDRAW.Core
         {
             CadEntity best = null;
             double bestDist = worldTolerance;
+            int bestOrder = -1;
 
-            // Son çizilen nesneye öncelik ver
+            if (_entities.Count > 96)
+            {
+                var searchBox = new BoundingBox2D(
+                    worldPoint.X - worldTolerance,
+                    worldPoint.Y - worldTolerance,
+                    worldPoint.X + worldTolerance,
+                    worldPoint.Y + worldTolerance);
+
+                var candidates = new List<CadEntity>(32);
+                EnsureSpatialIndex().Query(searchBox, candidates);
+
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    var entity = candidates[i];
+                    if (!IsLayerSelectable(entity.Layer))
+                        continue;
+
+                    double d = entity.DistanceTo(worldPoint, out _);
+                    if (d < bestDist - 1e-9 || (Math.Abs(d - bestDist) <= 1e-9 && entity.DrawOrderIndex > bestOrder))
+                    {
+                        if (d <= worldTolerance)
+                        {
+                            bestDist = d;
+                            best = entity;
+                            bestOrder = entity.DrawOrderIndex;
+                        }
+                    }
+                    else if (d <= bestDist)
+                    {
+                        bestDist = d;
+                        best = entity;
+                        bestOrder = entity.DrawOrderIndex;
+                    }
+                }
+                return best;
+            }
+
+            // Küçük sahnelerde doğrudan son çizilenden geriye doğru tara
             for (int i = _entities.Count - 1; i >= 0; i--)
             {
                 var entity = _entities[i];
-                if (_layerMap.TryGetValue(entity.Layer ?? "0", out CadLayer layer) && (!layer.IsVisible || layer.IsLocked))
+                if (!IsLayerSelectable(entity.Layer))
                     continue;
 
                 double d = entity.DistanceTo(worldPoint, out _);
@@ -209,10 +370,35 @@ namespace NMDRAW.Core
         public List<CadEntity> FindAllEntitiesAt(Point2D worldPoint, double worldTolerance)
         {
             var hits = new List<CadEntity>();
+
+            if (_entities.Count > 96)
+            {
+                var searchBox = new BoundingBox2D(
+                    worldPoint.X - worldTolerance,
+                    worldPoint.Y - worldTolerance,
+                    worldPoint.X + worldTolerance,
+                    worldPoint.Y + worldTolerance);
+
+                var candidates = new List<CadEntity>(32);
+                EnsureSpatialIndex().Query(searchBox, candidates);
+                candidates.Sort((a, b) => b.DrawOrderIndex.CompareTo(a.DrawOrderIndex));
+
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    var entity = candidates[i];
+                    if (!IsLayerSelectable(entity.Layer))
+                        continue;
+
+                    if (entity.DistanceTo(worldPoint, out _) <= worldTolerance)
+                        hits.Add(entity);
+                }
+                return hits;
+            }
+
             for (int i = _entities.Count - 1; i >= 0; i--)
             {
                 var entity = _entities[i];
-                if (_layerMap.TryGetValue(entity.Layer ?? "0", out CadLayer layer) && (!layer.IsVisible || layer.IsLocked))
+                if (!IsLayerSelectable(entity.Layer))
                     continue;
 
                 if (entity.DistanceTo(worldPoint, out _) <= worldTolerance)
@@ -224,9 +410,10 @@ namespace NMDRAW.Core
         public int SelectAll()
         {
             int count = 0;
-            foreach (var entity in _entities)
+            for (int i = 0; i < _entities.Count; i++)
             {
-                if (_layerMap.TryGetValue(entity.Layer ?? "0", out CadLayer layer) && (!layer.IsVisible || layer.IsLocked))
+                var entity = _entities[i];
+                if (!IsLayerSelectable(entity.Layer))
                     continue;
                 entity.IsSelected = true;
                 count++;
@@ -240,18 +427,24 @@ namespace NMDRAW.Core
             var selected = GetSelectedEntities();
             if (selected.Count == 0) return 0;
 
-            int count = 0;
-            foreach (var entity in _entities)
+            var signatures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < selected.Count; i++)
             {
-                if (_layerMap.TryGetValue(entity.Layer ?? "0", out CadLayer layer) && (!layer.IsVisible || layer.IsLocked))
+                var s = selected[i];
+                CadColor c = ResolveEntityColor(s);
+                signatures.Add(string.Concat(s.EntityTypeName, "|", c.R, ",", c.G, ",", c.B));
+            }
+
+            int count = 0;
+            for (int i = 0; i < _entities.Count; i++)
+            {
+                var entity = _entities[i];
+                if (!IsLayerSelectable(entity.Layer))
                     continue;
 
                 CadColor entColor = ResolveEntityColor(entity);
-                bool match = selected.Any(s =>
-                    string.Equals(s.EntityTypeName, entity.EntityTypeName, StringComparison.OrdinalIgnoreCase) &&
-                    ResolveEntityColor(s).Equals(entColor));
-
-                if (match)
+                string key = string.Concat(entity.EntityTypeName, "|", entColor.R, ",", entColor.G, ",", entColor.B);
+                if (signatures.Contains(key))
                 {
                     entity.IsSelected = true;
                     count++;
@@ -270,10 +463,13 @@ namespace NMDRAW.Core
             for (int i = 0; i < lassoPolygon.Count; i++)
                 lassoBounds.Include(lassoPolygon[i]);
 
+            EnsureSpatialIndex().Query(lassoBounds, _queryScratch);
+
             int count = 0;
-            foreach (var entity in _entities)
+            for (int i = 0; i < _queryScratch.Count; i++)
             {
-                if (_layerMap.TryGetValue(entity.Layer ?? "0", out CadLayer layer) && (!layer.IsVisible || layer.IsLocked))
+                var entity = _queryScratch[i];
+                if (!IsLayerSelectable(entity.Layer))
                     continue;
 
                 if (EntityHitTestLasso(entity, lassoPolygon, lassoBounds, crossing))
@@ -406,8 +602,9 @@ namespace NMDRAW.Core
             bounds = BoundingBox2D.Empty;
             totalPathLength = 0.0;
 
-            foreach (var e in _entities)
+            for (int i = 0; i < _entities.Count; i++)
             {
+                var e = _entities[i];
                 if (!e.IsSelected) continue;
                 selectedCount++;
                 bounds.Include(e.GetBounds());
@@ -434,14 +631,46 @@ namespace NMDRAW.Core
         {
             if (!additive && !unselect)
             {
-                foreach (var e in _entities)
-                    e.IsSelected = false;
+                for (int i = 0; i < _entities.Count; i++)
+                    _entities[i].IsSelected = false;
             }
 
             int count = 0;
-            foreach (var entity in _entities)
+            if (_entities.Count > 96)
             {
-                if (_layerMap.TryGetValue(entity.Layer ?? "0", out CadLayer layer) && (!layer.IsVisible || layer.IsLocked))
+                EnsureSpatialIndex().Query(box, _queryScratch);
+                for (int i = 0; i < _queryScratch.Count; i++)
+                {
+                    var entity = _queryScratch[i];
+                    if (!IsLayerSelectable(entity.Layer))
+                        continue;
+
+                    if (entity.HitTestWindow(box, crossing))
+                    {
+                        if (unselect)
+                        {
+                            if (entity.IsSelected)
+                            {
+                                entity.IsSelected = false;
+                                count++;
+                            }
+                        }
+                        else
+                        {
+                            entity.IsSelected = true;
+                            count++;
+                        }
+                    }
+                }
+
+                NotifySelectionChanged();
+                return count;
+            }
+
+            for (int i = 0; i < _entities.Count; i++)
+            {
+                var entity = _entities[i];
+                if (!IsLayerSelectable(entity.Layer))
                     continue;
 
                 if (entity.HitTestWindow(box, crossing))
@@ -469,8 +698,9 @@ namespace NMDRAW.Core
         public BoundingBox2D GetSelectedExtents()
         {
             var extents = BoundingBox2D.Empty;
-            foreach (var e in _entities)
+            for (int i = 0; i < _entities.Count; i++)
             {
+                var e = _entities[i];
                 if (e.IsSelected)
                     extents.Include(e.GetBounds());
             }
@@ -479,15 +709,29 @@ namespace NMDRAW.Core
 
         public BoundingBox2D GetExtents()
         {
+            if (!_extentsDirty)
+                return _cachedExtents;
+
             var extents = BoundingBox2D.Empty;
-            foreach (var e in _entities)
+            for (int i = 0; i < _entities.Count; i++)
             {
-                extents.Include(e.GetBounds());
+                extents.Include(_entities[i].GetBounds());
             }
+            _cachedExtents = extents;
+            _extentsDirty = false;
             return extents;
         }
 
-        public void NotifyDocumentChanged() => DocumentChanged?.Invoke(this, EventArgs.Empty);
-        public void NotifySelectionChanged() => SelectionChanged?.Invoke(this, EventArgs.Empty);
+        public void NotifyDocumentChanged()
+        {
+            MarkGeometryDirty();
+            DocumentChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void NotifySelectionChanged()
+        {
+            unchecked { SelectionRevision++; }
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

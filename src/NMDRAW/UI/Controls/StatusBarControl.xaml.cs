@@ -76,7 +76,15 @@ namespace NMDRAW.UI.Controls
                 selectedCount);
         }
 
-        private void ModeButton_Click(object sender, RoutedEventArgs e) => ModesChanged?.Invoke(this, EventArgs.Empty);
+        private void ModeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender == BtnOrtho && BtnOrtho.IsChecked == true && BtnPolar.IsChecked == true)
+                BtnPolar.IsChecked = false;
+            else if (sender == BtnPolar && BtnPolar.IsChecked == true && BtnOrtho.IsChecked == true)
+                BtnOrtho.IsChecked = false;
+
+            ModesChanged?.Invoke(this, EventArgs.Empty);
+        }
         private void SnapFilter_Click(object sender, RoutedEventArgs e) => ModesChanged?.Invoke(this, EventArgs.Empty);
     }
 }
