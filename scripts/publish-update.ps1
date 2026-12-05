@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "",
     [string]$Notes = "NMDRAW otomatik guncelleme paketi",
     [switch]$BumpPatch
@@ -7,6 +7,13 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
+
+# Taşınabilir MinGit ve GitHub CLI yollarını otomatik PATH'e ekle (gh içinde git çağrısı için zorunlu)
+foreach ($extraDir in @("$env:LOCALAPPDATA\Programs\MinGit\cmd", "$env:LOCALAPPDATA\Programs\gh\bin")) {
+    if ((Test-Path $extraDir) -and ($env:PATH -notlike "*$extraDir*")) {
+        $env:PATH = "$extraDir;$env:PATH"
+    }
+}
 
 $csprojPath = Join-Path $repoRoot "src\NMDRAW\NMDRAW.csproj"
 $csprojXml  = Get-Content $csprojPath -Raw
@@ -84,6 +91,7 @@ $manifestPath = Join-Path $repoRoot "version.json"
 $gitExe = if (Get-Command git -ErrorAction SilentlyContinue) { "git" } else { "$env:LOCALAPPDATA\Programs\MinGit\cmd\git.exe" }
 $ghExe  = if (Get-Command gh -ErrorAction SilentlyContinue)  { "gh" }  else { "$env:LOCALAPPDATA\Programs\gh\bin\gh.exe" }
 
+$ErrorActionPreference = "Continue"
 & $gitExe add -A
 $status = & $gitExe status --porcelain
 if (![string]::IsNullOrWhiteSpace($status)) {
@@ -93,18 +101,19 @@ if (![string]::IsNullOrWhiteSpace($status)) {
 if ($LASTEXITCODE -ne 0) { throw "Git push basarisiz oldu." }
 
 # Mevcut ayni tag varsa guncelle, yoksa yeni GitHub Release olustur
-$ErrorActionPreference = "Continue"
-& $ghExe release view $tag >$null 2>&1
+& $ghExe release view $tag --repo mehmethalitay/nmdraw >$null 2>&1
 $releaseExists = ($LASTEXITCODE -eq 0)
-$ErrorActionPreference = "Stop"
 
 if ($releaseExists) {
-    & $ghExe release upload $tag $zipOut --clobber
-    & $ghExe release edit $tag --title "NMDRAW $tag" --notes $Notes
+    & $ghExe release upload $tag $zipOut --repo mehmethalitay/nmdraw --clobber
+    if ($LASTEXITCODE -ne 0) { throw "GitHub Release ZIP yukleme basarisiz oldu." }
+    & $ghExe release edit $tag --repo mehmethalitay/nmdraw --title "NMDRAW $tag" --notes $Notes
 } else {
-    & $ghExe release create $tag $zipOut --title "NMDRAW $tag" --notes $Notes
+    & $ghExe release create $tag $zipOut --repo mehmethalitay/nmdraw --title "NMDRAW $tag" --notes $Notes
 }
-if ($LASTEXITCODE -ne 0) { throw "GitHub Release olusturma basarisiz oldu." }
+$ghExit = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($ghExit -ne 0) { throw "GitHub Release olusturma basarisiz oldu." }
 
 Remove-Item $zipOut -Force -ErrorAction SilentlyContinue
 Write-Host "[NMDRAW] CANLI GUNCELLEME YAYINLANDI: $tag (SHA256: $sha256)" -ForegroundColor Green
