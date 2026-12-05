@@ -16,7 +16,7 @@ namespace NMDRAW.IO
         }
 
         /// <summary>
-        /// SheetCAM / CNC kesim öncesi başka bir nesnenin ucuna tolerans (0.01 mm) dahilinde bağlanmayan
+        /// Başka bir nesnenin ucuna tolerans (0.01 mm) dahilinde bağlanmayan
         /// serbest (açık) çizgi, yay ve açık polyline uç noktalarını tespit eder.
         /// </summary>
         public static List<Point2D> FindOpenEndpoints(CadDocument document, double tolerance = DefaultTolerance)

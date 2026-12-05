@@ -241,7 +241,7 @@ namespace NMDRAW.Tools.Modify
             if (keptEnd1.DistanceTo(corner) <= 1e-6 || keptEnd2.DistanceTo(corner) <= 1e-6)
                 return false;
 
-            // R == 0: Tam köşede uzat / buda (CNC keskin köşe kapatma)
+            // R == 0: Tam köşede uzat / buda (keskin köşe kapatma)
             if (radius <= 1e-6)
             {
                 var nl1 = CreateTrimmedLinePreservingOrder(l1, keptEnd1, corner);

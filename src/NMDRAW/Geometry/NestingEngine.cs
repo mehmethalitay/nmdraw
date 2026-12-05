@@ -11,7 +11,7 @@ namespace NMDRAW.Geometry
     {
         /// <summary>0°, 90°, 180°, 270° ve karşılıklı (0°+180°) iç içe kenetlemeli maksimum verim modu.</summary>
         AllAnglesInterlock,
-        /// <summary>Yalnızca 0° ve 180° (Strafor lif/tel yönünü koruyarak karşılıklı iç içe kenetleme).</summary>
+        /// <summary>Yalnızca 0° ve 180° (Karşılıklı iç içe kenetleme).</summary>
         ZeroAnd180Only,
         /// <summary>Döndürme kapalı (Yalnızca 0°).</summary>
         FixedZeroOnly
@@ -52,9 +52,9 @@ namespace NMDRAW.Geometry
     }
 
     /// <summary>
-    /// Strafor / CNC Gerçek-Şekil (True-Shape) ve Karşılıklı İç İçe Kenetlemeli (0°+180° Interlocking)
+    /// 2D Gerçek-Şekil (True-Shape) ve Karşılıklı İç İçe Kenetlemeli (0°+180° Interlocking)
     /// Otomatik Yerleştirme (Nesting) Motoru.
-    /// Clipper2 tabanlı çarpışma testi ile söve/kartonpiyer gibi içbükey profilleri birbirinin boşluğuna
+    /// Clipper2 tabanlı çarpışma testi ile içbükey profilleri birbirinin boşluğuna
     /// yerleştirerek plakadan çıkabilecek maksimum parça adedini hesaplar.
     /// </summary>
     public class NestingEngine
@@ -142,7 +142,7 @@ namespace NMDRAW.Geometry
                 candidates.Add(EvaluateSingleLattice(kv.Value, variants.Values.ToList(), usableW, usableH, staggered: true));
             }
 
-            // Strateji B: Karşılıklı İç İçe Kenetlemeli Çift (0°+180° ve 90°+270° Söve / Kartonpiyer Kenetleme!)
+            // Strateji B: Karşılıklı İç İçe Kenetlemeli Çift (0°+180° ve 90°+270°)
             if (variants.TryGetValue(0, out OrientedVariant v0) && variants.TryGetValue(180, out OrientedVariant v180))
             {
                 candidates.Add(EvaluateInterlockedPairStrategy(v0, v180, variants.Values.ToList(), usableW, usableH, verticalPairing: true));
@@ -213,7 +213,7 @@ namespace NMDRAW.Geometry
             areaMm2 = 0.0;
             var clones = entities.Where(e => e != null).Select(e => e.Clone()).ToList();
 
-            // Açık çizgi ve yaylardan oluşan kapalı söve/profil konturlarını geçici olarak birleştir
+            // Açık çizgi ve yaylardan oluşan kapalı profil konturlarını geçici olarak birleştir
             var joinSvc = new PeditJoinService();
             var joinRes = joinSvc.JoinEntities(clones, 0.05);
 
@@ -295,7 +295,7 @@ namespace NMDRAW.Geometry
             var combined = new Paths64();
             if (closedSolids.Count > 0)
             {
-                // Tüm kapalı konturların içini dolu strafor gövdesi olarak birleştir
+                // Tüm kapalı konturların içini dolu gövde olarak birleştir
                 combined.AddRange(Clipper.Union(closedSolids, FillRule.Positive));
             }
 
@@ -397,7 +397,7 @@ namespace NMDRAW.Geometry
             const int transverseSamples = 25;
             if (verticalPairing)
             {
-                // B'yi A'nın üstüne/içine dikey yaklaştır (dx = 0 tam hizalı söve kenetlemesi dahil!)
+                // B'yi A'nın üstüne/içine dikey yaklaştır (dx = 0 tam hizalı kenetleme dahil!)
                 for (int i = 0; i < transverseSamples; i++)
                 {
                     double frac = (i == 0) ? 0.0 : (-0.60 + 1.20 * (i - 1) / (transverseSamples - 2));

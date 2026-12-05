@@ -27,8 +27,8 @@ namespace NMDRAW.UI.Controls
         public CommandLineBox()
         {
             InitializeComponent();
-            AppendLog("NMDRAW hazır — DXF R2007 (AutoCAD 2007) / SheetCAM / Mach3 uyumlu (Kısayol Rehberi: F1).");
-            AppendLog("Çizim: L, PL, REC, A, C, T, DLI | Düzenleme: M, CO, RO, MI, SC, O, TR, EX, F, AR, MHA, MA, BR, X | CNC: PE, TXTEXP, OVERKILL.");
+            AppendLog("NMDRAW 2D CAD hazır (Kısayol Rehberi: F1).");
+            AppendLog("Çizim: L, PL, REC, A, C, T, DLI | Düzenleme: M, CO, RO, MI, SC, SCX, O, TR, EX, F, AR, NEST, MHA, MA, BR, X, PE, TXTEXP, OVERKILL.");
         }
 
         public void SetPrompt(string prompt)

@@ -2305,7 +2305,7 @@ namespace NMDRAW.UI
             _renderer.OpenContourMarkers.AddRange(openEndpoints);
 
             if (openEndpoints.Count == 0)
-                CommandLine.AppendLog("Kontur Kontrolü: Açık uç bulunmadı (0 açık uç). Çizim SheetCAM kesimine hazır.");
+                CommandLine.AppendLog("Kontur Kontrolü: Açık uç bulunmadı (0 açık uç). Tüm konturlar kapalı.");
             else
                 CommandLine.AppendLog(string.Format("Kontur Kontrolü: UYARI — {0} adet açık kontur ucu kırmızı dairelerle işaretlendi (Esc ile gizlenir).", openEndpoints.Count));
 
@@ -2719,12 +2719,12 @@ namespace NMDRAW.UI
             {
                 var dlg = new SaveFileDialog
                 {
-                    Title = "DXF R2007 (AutoCAD 2007 — SheetCAM Uyumlu) Kaydet",
-                    Filter = "AutoCAD 2007 DXF (*.dxf)|*.dxf",
+                    Title = "DXF Dosyası Kaydet",
+                    Filter = "DXF Çizim Dosyası (*.dxf)|*.dxf",
                     DefaultExt = ".dxf",
                     FileName = !string.IsNullOrEmpty(_document.CurrentFilePath)
                         ? Path.GetFileName(_document.CurrentFilePath)
-                        : "nmdraw_kesim.dxf"
+                        : "cizim.dxf"
                 };
 
                 if (dlg.ShowDialog(this) != true)
@@ -2747,8 +2747,8 @@ namespace NMDRAW.UI
 
                 string openInfo = openPts.Count > 0
                     ? string.Format(" (UYARI: {0} açık kontur ucu kırmızı daireyle işaretlendi!)", openPts.Count)
-                    : " (Tüm konturlar kapalı — SheetCAM hazır)";
-                CommandLine.AppendLog("DXF R2007 kaydedildi: " + Path.GetFileName(targetPath) + openInfo);
+                    : " (Tüm konturlar kapalı)";
+                CommandLine.AppendLog("DXF kaydedildi: " + Path.GetFileName(targetPath) + openInfo);
                 return true;
             }
             catch (Exception ex)
@@ -2827,7 +2827,7 @@ namespace NMDRAW.UI
         private void UpdateWindowTitle()
         {
             string tabName = _activeTab != null ? _activeTab.DisplayTitle : "Çizim 1";
-            Title = string.Format("NMDRAW {0} — {1}", AppUpdateService.GetCurrentVersionDisplay(), tabName);
+            Title = string.Format("NMDRAW 2D — {0} ({1})", tabName, AppUpdateService.GetCurrentVersionDisplay());
         }
 
         private void UpdateDefaultDxfUiState()

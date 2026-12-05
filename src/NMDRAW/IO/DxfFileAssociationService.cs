@@ -64,8 +64,8 @@ namespace NMDRAW.IO
             // 1. ProgID kaydı: HKCU\Software\Classes\NMDRAW.DXF
             using (var progKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ProgId))
             {
-                progKey.SetValue(null, "NMDRAW AutoCAD DXF Çizimi");
-                progKey.SetValue("FriendlyTypeName", "NMDRAW AutoCAD DXF Çizimi");
+                progKey.SetValue(null, "NMDRAW 2D DXF Çizimi");
+                progKey.SetValue("FriendlyTypeName", "NMDRAW 2D DXF Çizimi");
 
                 using (var iconKey = progKey.CreateSubKey("DefaultIcon"))
                     iconKey.SetValue(null, iconSpec);
@@ -81,7 +81,7 @@ namespace NMDRAW.IO
             // 2. Uygulama kaydı: HKCU\Software\Classes\Applications\NMDRAW.exe
             using (var appKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\Applications\NMDRAW.exe"))
             {
-                appKey.SetValue("FriendlyAppName", "NMDRAW — Strafor CNC 2D CAD");
+                appKey.SetValue("FriendlyAppName", "NMDRAW — 2D CAD");
                 using (var iconKey = appKey.CreateSubKey("DefaultIcon"))
                     iconKey.SetValue(null, iconSpec);
                 using (var supKey = appKey.CreateSubKey("SupportedTypes"))
@@ -94,7 +94,7 @@ namespace NMDRAW.IO
             using (var capKey = Registry.CurrentUser.CreateSubKey(@"Software\NMDRAW\Capabilities"))
             {
                 capKey.SetValue("ApplicationName", "NMDRAW");
-                capKey.SetValue("ApplicationDescription", "NMDRAW — Strafor CNC 2D CAD (DXF R2007)");
+                capKey.SetValue("ApplicationDescription", "NMDRAW — 2D CAD");
                 using (var faKey = capKey.CreateSubKey("FileAssociations"))
                     faKey.SetValue(".dxf", ProgId);
             }

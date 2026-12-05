@@ -10,7 +10,7 @@ namespace NMDRAW.Tools.Modify
 {
     /// <summary>
     /// Noktadan Böl (Break at Point — BR): Çizgi, yay veya kapalı konturu seçilen tam noktadan
-    /// iki ayrı parçaya böler veya kapalı konturun CNC tel/bıçak giriş noktasını o noktadan açar.
+    /// iki ayrı parçaya böler veya kapalı konturu o noktadan açar.
     /// </summary>
     public class BreakAtPointTool : IEditorTool
     {
@@ -98,7 +98,7 @@ namespace NMDRAW.Tools.Modify
                     _ctx.Document.NotifySelectionChanged();
                     _targetEntity = hit;
                     _step = Step.PickBreakPoint;
-                    _ctx.SetPrompt("BREAK — Bölme / CNC giriş noktasını tıklayın:");
+                    _ctx.SetPrompt("BREAK — Bölme noktasını tıklayın:");
                     _ctx.RequestRedraw();
                 }
                 return;
@@ -147,7 +147,7 @@ namespace NMDRAW.Tools.Modify
             }
             else if (entity is CadPolyline poly && poly.IsClosed)
             {
-                // Kapalı konturu tam seçilen noktadan açarak CNC tel giriş/çıkış başlangıcı yap
+                // Kapalı konturu tam seçilen noktadan açarak açık polyline haline getir
                 var opened = OpenClosedPolylineAtPoint(poly, splitPt);
                 if (opened != null)
                     resultParts.Add(opened);

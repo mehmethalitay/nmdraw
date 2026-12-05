@@ -16,7 +16,7 @@ namespace NMDRAW.IO
     public class DxfService
     {
         /// <summary>
-        /// Çizimi SheetCAM ve Mach3 uyumlu temiz 2D AutoCAD 2007 (AC1021) DXF olarak kaydeder.
+        /// Çizimi standart 2D DXF dosyası olarak kaydeder.
         /// </summary>
         public void SaveR2007(string filePath, CadDocument document)
         {
@@ -89,7 +89,7 @@ namespace NMDRAW.IO
 
             bool saved = dxf.Save(filePath, isBinary: false);
             if (!saved)
-                throw new IOException("DXF R2007 dosyası kaydedilemedi: " + filePath);
+                throw new IOException("DXF dosyası kaydedilemedi: " + filePath);
 
             document.CurrentFilePath = filePath;
             document.IsModified = false;

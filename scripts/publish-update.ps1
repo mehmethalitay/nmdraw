@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "",
     [string]$Notes = "NMDRAW otomatik guncelleme paketi",
     [switch]$BumpPatch
@@ -57,6 +57,7 @@ New-Item -ItemType Directory -Path $packTemp | Out-Null
 Get-ChildItem -Path $releaseBin -Recurse | ForEach-Object {
     if ($_.Name -like "*.old_bak" -or $_.Extension -eq ".pdb") { return }
     $rel = $_.FullName.Substring($releaseBin.Length).TrimStart('\', '/')
+    if ($rel -match "^(osx|arm64)(\\|/|$)") { return }
     $dest = Join-Path $packTemp $rel
     if ($_.PSIsContainer) {
         if (!(Test-Path $dest)) { New-Item -ItemType Directory -Path $dest | Out-Null }

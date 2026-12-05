@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:skia="clr-namespace:SkiaSharp.Views.WPF;assembly=SkiaSharp.Views.WPF"
         xmlns:controls="clr-namespace:NMDRAW.UI.Controls"
-        Title="NMDRAW — Strafor CNC 2D CAD (DXF R2007)"
+        Title="NMDRAW — 2D CAD"
         Icon="/NMDRAW;component/Assets/nmdraw.ico"
         Width="1540"
         Height="900"
@@ -128,7 +128,7 @@
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="4,2"/>
 
-                        <!-- GRUP 3: MHA KÖPRÜ KESİCİ & CNC ARAÇLARI -->
+                        <!-- GRUP 3: MHA & KONTUR ARAÇLARI -->
                         <Grid Margin="1,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="58"/>
@@ -179,7 +179,7 @@
                                     <Button x:Name="BtnScreenshotHome" Style="{StaticResource RibbonCompactRowButtonStyle}" Content="📷 Görüntü" Foreground="#38BDF8" ToolTip="Çizim Alanının Tam Sığmış 4K Ekran Görüntüsünü Al — Kısayol: PNG / Ctrl+P" Click="BtnScreenshot_Click"/>
                                 </UniformGrid>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="MHA KÖPRÜ &amp; CNC ARAÇLARI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="MHA &amp; KONTUR ARAÇLARI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="4,2"/>
@@ -216,8 +216,8 @@
                     </StackPanel>
                 </TabItem>
 
-                <!-- ==================== SEKME 2: CNC & KONTUR ==================== -->
-                <TabItem Header="CNC &amp; Kontur" Style="{StaticResource AutoCadRibbonTabItemStyle}">
+                <!-- ==================== SEKME 2: KONTUR & ARAÇLAR ==================== -->
+                <TabItem Header="Kontur &amp; Araçlar" Style="{StaticResource AutoCadRibbonTabItemStyle}">
                     <StackPanel Orientation="Horizontal">
 
                         <!-- GRUP 0: EVRENSEL MHA KÖPRÜ / KANAL KESİCİ -->
@@ -306,7 +306,7 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnCncBreak" Style="{StaticResource RibbonLargeButtonStyle}" Width="110" ToolTip="Seçili Nesneyi Tek Noktadan Böl (CNC Tel Giriş Noktası) — Kısayol: BR" Click="BtnBreakAtPoint_Click">
+                                <Button x:Name="BtnCncBreak" Style="{StaticResource RibbonLargeButtonStyle}" Width="110" ToolTip="Seçili Nesneyi Tek Noktadan Böl — Kısayol: BR" Click="BtnBreakAtPoint_Click">
                                     <StackPanel>
                                         <TextBlock Text="✂" FontSize="18" Foreground="#FACC15" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Noktadan Böl (BR)" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -318,7 +318,7 @@
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
 
-                        <!-- GRUP 3: OTOMATİK DİZİLİM, DOĞRULAMA & SHEETCAM ÇIKTI -->
+                        <!-- GRUP 3: OTOMATİK DİZİLİM, DOĞRULAMA & KAYIT -->
                         <Grid Margin="2,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="58"/>
@@ -339,14 +339,14 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnCncSaveDxf" Style="{StaticResource RibbonLargeButtonStyle}" Width="112" ToolTip="SheetCAM ve Mach3 Uyumlu AutoCAD 2007 (AC1021) DXF Kaydet" Click="BtnSaveAs_Click">
+                                <Button x:Name="BtnCncSaveDxf" Style="{StaticResource RibbonLargeButtonStyle}" Width="106" ToolTip="Çizimi DXF Dosyası Olarak Kaydet" Click="BtnSaveAs_Click">
                                     <StackPanel>
                                         <TextBlock Text="💾" FontSize="17" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="DXF R2007 Kaydet" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="DXF Kaydet" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="OTOMATİK DİZİLİM (NEST) &amp; SHEETCAM ÇIKTISI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="OTOMATİK DİZİLİM (NEST) &amp; KAYIT" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                     </StackPanel>
@@ -557,7 +557,7 @@
                 <TextBlock Text="Yön:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
                 <ComboBox x:Name="CmbNestRot" Width="156" Height="24" Focusable="False" VerticalContentAlignment="Center" SelectionChanged="NestingRot_SelectionChanged">
                     <ComboBoxItem Content="Kenetlemeli (0°/90°/180°)" Tag="All" IsSelected="True"/>
-                    <ComboBoxItem Content="Karşılıklı Söve (0°+180°)" Tag="Zero180"/>
+                    <ComboBoxItem Content="Karşılıklı (0°+180°)" Tag="Zero180"/>
                     <ComboBoxItem Content="Sabit Açı (Yalnız 0°)" Tag="ZeroOnly"/>
                 </ComboBox>
 

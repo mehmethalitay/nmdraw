@@ -9,12 +9,12 @@
     <RootNamespace>NMDRAW</RootNamespace>
     <AssemblyName>NMDRAW</AssemblyName>
     <Product>NMDRAW</Product>
-    <AssemblyTitle>NMDRAW — Strafor CNC 2D CAD</AssemblyTitle>
-    <Description>NMDRAW — Strafor CNC Kesim Makineleri İçin 2D CAD (DXF R2007 / SheetCAM / Mach3)</Description>
+    <AssemblyTitle>NMDRAW â€” 2D CAD</AssemblyTitle>
+    <Description>NMDRAW â€” 2D CAD</Description>
     <Company>NMDRAW</Company>
-    <Version>1.8.0</Version>
-    <AssemblyVersion>1.8.0.0</AssemblyVersion>
-    <FileVersion>1.8.0.0</FileVersion>
+    <Version>1.8.1</Version>
+    <AssemblyVersion>1.8.1.0</AssemblyVersion>
+    <FileVersion>1.8.1.0</FileVersion>
     <Prefer32Bit>false</Prefer32Bit>
     <Platforms>AnyCPU;x64;x86</Platforms>
     <ApplicationIcon>Assets\nmdraw.ico</ApplicationIcon>

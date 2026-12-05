@@ -835,7 +835,7 @@ namespace NMDRAW.Geometry
             }
 
             // Kapalı bir poligon tek kenarından kesildiyse son zincirin ucu ilk zincirin başına kavuşur:
-            // SheetCAM'in tek seferde kesintisiz dönebilmesi için iki ucu birleştirerek tek açık kontur üret!
+            // İki ucu birleştirerek tek kesintisiz açık kontur üret!
             if (poly.IsClosed && outsideRuns.Count >= 2)
             {
                 var firstRun = outsideRuns[0];
