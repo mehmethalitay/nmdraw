@@ -413,7 +413,31 @@
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
 
-                        <!-- GRUP 3: WINDOWS VARSAYILAN DXF & KISAYOL REHBERİ — Trim/Offset Stili -->
+                        <!-- GRUP 3: PROFİL, SABİT ÖLÇÜ STİLİ & SİSTEM -->
+                        <Grid Margin="2,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel VerticalAlignment="Center" Width="136" Margin="0,0,4,0">
+                                    <TextBlock Text="Aktif Kullanıcı Profili:" Foreground="#9CA3AF" FontSize="10.5" Margin="1,0,0,3"/>
+                                    <ComboBox x:Name="ActiveProfileCombo" Height="26" ToolTip="Kayıtlı Kullanıcı ve Ölçü Profilleri Arasında Geçiş Yap" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveProfileCombo_SelectionChanged"/>
+                                </StackPanel>
+
+                                <Button x:Name="BtnProfileSettings" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Kullanıcı Profili, Sabit Dimension (Ölçü) Stili ve Araç Varsayılanları — Komut: PROFIL / DIMSTYLE" Click="BtnProfileSettings_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="⚙" FontSize="17" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Profil" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Text="PROFİL &amp; SABİT ÖLÇÜ" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                        </Grid>
+
+                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
+
+                        <!-- GRUP 4: WINDOWS VARSAYILAN DXF & KISAYOL REHBERİ — Trim/Offset Stili -->
                         <Grid Margin="2,0">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="58"/>
@@ -748,7 +772,7 @@
 
                     <ScrollViewer x:Name="RightPanelContent" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="10">
                         <StackPanel>
-                            <Border Background="#14161A" BorderBrush="#2E323B" BorderThickness="1" CornerRadius="2" Padding="7" Margin="0,0,0,8">
+                            <Border Background="#14161A" BorderBrush="#2E323B" BorderThickness="1" CornerRadius="2" Padding="7" Margin="0,0,0,6">
                                 <TextBlock x:Name="PropSelectionTitle"
                                            Text="Seçili Nesne Yok"
                                            Foreground="#E5E7EB"
@@ -756,6 +780,16 @@
                                            FontWeight="Bold"
                                            FontSize="12"/>
                             </Border>
+
+                            <!-- Karışık Çoklu Seçimde Nesne Türü Filtresi (Örn: Tümü / DIMENSION (4) / LINE (8)) -->
+                            <Grid x:Name="PropTypeFilterRow" Visibility="Collapsed" Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="92"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Tür Filtresi:" Foreground="#33CCFF" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="PropTypeFilterCombo" Grid.Column="1" Height="25" Focusable="False" ToolTip="Çoklu seçimde belirli bir nesne türünün (örn. yalnızca Dimension veya Line) özelliklerini topluca düzenleyin" SelectionChanged="PropTypeFilterCombo_SelectionChanged"/>
+                            </Grid>
 
                             <StackPanel x:Name="PropCommonPanel" Visibility="Collapsed" Margin="0,0,0,8">
                                 <Grid Margin="0,2">

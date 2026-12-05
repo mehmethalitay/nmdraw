@@ -22,6 +22,10 @@ namespace NMDRAW.UI.Controls
         public bool IsPolarEnabled { get => BtnPolar.IsChecked == true; set => BtnPolar.IsChecked = value; }
         public bool IsOsnapTrackEnabled { get => BtnOtrack.IsChecked == true; set => BtnOtrack.IsChecked = value; }
         public bool IsDynamicInputEnabled { get => BtnDyn.IsChecked == true; set => BtnDyn.IsChecked = value; }
+        public bool IsSnapEndEnabled { get => ChkEnd.IsChecked == true; set => ChkEnd.IsChecked = value; }
+        public bool IsSnapMidEnabled { get => ChkMid.IsChecked == true; set => ChkMid.IsChecked = value; }
+        public bool IsSnapCenEnabled { get => ChkCen.IsChecked == true; set => ChkCen.IsChecked = value; }
+        public bool IsSnapIntEnabled { get => ChkInt.IsChecked == true; set => ChkInt.IsChecked = value; }
 
         public SnapMode ActiveSnapModes
         {

@@ -12,6 +12,12 @@ namespace NMDRAW.Tools.Modify
     {
         private enum Step { PickFirst, EnterRadius, PickSecond }
 
+        public static double DefaultRadius
+        {
+            get => _lastRadius;
+            set { if (value >= 0.0) _lastRadius = value; }
+        }
+
         private static double _lastRadius = 0.0;
 
         private static readonly SKPaint DiscardedStubPaint = new SKPaint

@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.2",
-    "publishedAt":  "2026-12-05T21:55:06+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.2/NMDRAW-Release.zip",
-    "sha256":  "d2882a1a73ccd9f748cb05b0a094d8eb1db61e15b1f94c75056b580c9ea3fb13",
-    "notes":  "Acilis ekrani, acik pencerede tek-ornek DXF sekme yonlendirmesi, kalabalik 2D cizimler icin uzamsal indeks ve sahne onbellegi hizlandirmasi, tek tip serit buton tasarimi ve F10 kisayol duzeltmesi."
+    "version":  "1.8.3",
+    "publishedAt":  "2026-12-05T22:18:27+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.3/NMDRAW-Release.zip",
+    "sha256":  "8d070fd89ec84d9ad6d908c4b538b2a7935b7e14ddede284335b75898a940849",
+    "notes":  "Kalici kullanici profili sistemi, gelismis Dimension olcu stili ayarlari ve coklu secimde toplu ozellik duzenleme destegi eklendi."
 }

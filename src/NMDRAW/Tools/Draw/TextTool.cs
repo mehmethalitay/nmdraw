@@ -12,6 +12,14 @@ namespace NMDRAW.Tools.Draw
     {
         private enum Step { PickPosition, EnterHeight, EnterContent }
 
+        public static double DefaultHeight
+        {
+            get => _lastHeight;
+            set { if (value > 0.1) _lastHeight = value; }
+        }
+
+        public static string DefaultFontFamily { get; set; } = "Arial";
+
         private static double _lastHeight = 12.0;
 
         private EditorContext _ctx;
@@ -100,7 +108,7 @@ namespace NMDRAW.Tools.Draw
                 SetSpaceAllowedInCommandBox?.Invoke(false);
                 if (!string.IsNullOrWhiteSpace(input))
                 {
-                    var txt = new CadText(_position, input, _lastHeight, 0.0) { IsSelected = true };
+                    var txt = new CadText(_position, input, _lastHeight, 0.0, DefaultFontFamily ?? "Arial") { IsSelected = true };
                     _ctx.Document.AddEntityWithUndo(txt, "Yazı (Text)");
                     _ctx.Document.NotifySelectionChanged();
                 }

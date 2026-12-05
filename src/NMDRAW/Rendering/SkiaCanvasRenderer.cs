@@ -870,7 +870,7 @@ namespace NMDRAW.Rendering
             camera.WorldToScreenDouble(textCenter.X, textCenter.Y, out double tcx, out double tcy);
             if (tcx >= -400 && tcx <= camera.ViewportWidth + 400 && tcy >= -400 && tcy <= camera.ViewportHeight + 400)
             {
-                string label = dim.MeasuredLength.ToString("F3", CultureInfo.InvariantCulture);
+                string label = dim.FormatDisplayText();
                 float textPx = (float)Math.Max(9.0, Math.Min(42.0, rawTextPx));
 
                 _threadTextPaint.Color = strokePaint.Color;

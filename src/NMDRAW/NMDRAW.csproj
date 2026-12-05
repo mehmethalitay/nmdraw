@@ -9,12 +9,12 @@
     <RootNamespace>NMDRAW</RootNamespace>
     <AssemblyName>NMDRAW</AssemblyName>
     <Product>NMDRAW</Product>
-    <AssemblyTitle>NMDRAW â€” 2D CAD</AssemblyTitle>
-    <Description>NMDRAW â€” 2D CAD</Description>
+    <AssemblyTitle>NMDRAW Ã¢â‚¬â€ 2D CAD</AssemblyTitle>
+    <Description>NMDRAW Ã¢â‚¬â€ 2D CAD</Description>
     <Company>NMDRAW</Company>
-    <Version>1.8.2</Version>
-    <AssemblyVersion>1.8.2.0</AssemblyVersion>
-    <FileVersion>1.8.2.0</FileVersion>
+    <Version>1.8.3</Version>
+    <AssemblyVersion>1.8.3.0</AssemblyVersion>
+    <FileVersion>1.8.3.0</FileVersion>
     <Prefer32Bit>false</Prefer32Bit>
     <Platforms>AnyCPU;x64;x86</Platforms>
     <ApplicationIcon>Assets\nmdraw.ico</ApplicationIcon>

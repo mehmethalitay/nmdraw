@@ -220,6 +220,35 @@ namespace NMDRAW.IO
                     dxfDim.StyleOverrides.Add(new DimensionStyleOverride(
                         DimensionStyleOverrideType.ArrowSize,
                         Math.Max(0.2, dim.ArrowSize)));
+                    dxfDim.StyleOverrides.Add(new DimensionStyleOverride(
+                        DimensionStyleOverrideType.LengthPrecision,
+                        (short)Math.Max(0, Math.Min(4, dim.Precision))));
+                    if (dim.LinearScale > 1e-6 && Math.Abs(dim.LinearScale - 1.0) > 1e-5)
+                    {
+                        dxfDim.StyleOverrides.Add(new DimensionStyleOverride(
+                            DimensionStyleOverrideType.DimScaleLinear,
+                            dim.LinearScale));
+                    }
+                    if (!string.IsNullOrEmpty(dim.Suffix))
+                    {
+                        dxfDim.StyleOverrides.Add(new DimensionStyleOverride(
+                            DimensionStyleOverrideType.DimSuffix,
+                            dim.Suffix));
+                    }
+                    if (!string.IsNullOrWhiteSpace(dim.TextOverride))
+                    {
+                        dxfDim.UserText = dim.TextOverride.Trim();
+                    }
+
+                    if (appReg != null)
+                    {
+                        var xdata = new XData(appReg);
+                        xdata.XDataRecord.Add(new XDataRecord(XDataCode.Int16, (short)Math.Max(0, Math.Min(4, dim.Precision))));
+                        xdata.XDataRecord.Add(new XDataRecord(XDataCode.Real, dim.LinearScale > 1e-6 ? dim.LinearScale : 1.0));
+                        xdata.XDataRecord.Add(new XDataRecord(XDataCode.String, dim.Suffix ?? string.Empty));
+                        xdata.XDataRecord.Add(new XDataRecord(XDataCode.String, dim.TextOverride ?? string.Empty));
+                        dxfDim.XData.Add(xdata);
+                    }
 
                     return dxfDim;
                 }
@@ -369,11 +398,61 @@ namespace NMDRAW.IO
                 arrowSize = asVal;
             }
 
+            int precision = DimensionToolDefaultPrecisionFallback(dxfDim);
+            double linearScale = 1.0;
+            string suffix = string.Empty;
+            string textOverride = !string.IsNullOrWhiteSpace(dxfDim.UserText) && dxfDim.UserText != "<>"
+                ? dxfDim.UserText
+                : string.Empty;
+
+            if (dxfDim.StyleOverrides.TryGetValue(DimensionStyleOverrideType.LengthPrecision, out DimensionStyleOverride lpOv) &&
+                lpOv.Value is short lpVal && lpVal >= 0 && lpVal <= 4)
+            {
+                precision = lpVal;
+            }
+            if (dxfDim.StyleOverrides.TryGetValue(DimensionStyleOverrideType.DimScaleLinear, out DimensionStyleOverride lsOv) &&
+                lsOv.Value is double lsVal && lsVal > 1e-6)
+            {
+                linearScale = lsVal;
+            }
+            if (dxfDim.StyleOverrides.TryGetValue(DimensionStyleOverrideType.DimSuffix, out DimensionStyleOverride sufOv) &&
+                sufOv.Value is string sufVal)
+            {
+                suffix = sufVal;
+            }
+
+            if (dxfDim.XData != null && dxfDim.XData.ContainsAppId("NMDRAW"))
+            {
+                var xdata = dxfDim.XData["NMDRAW"];
+                if (xdata.XDataRecord.Count >= 4)
+                {
+                    if (xdata.XDataRecord[0].Value is short xp && xp >= 0 && xp <= 4)
+                        precision = xp;
+                    if (xdata.XDataRecord[1].Value is double xls && xls > 1e-6)
+                        linearScale = xls;
+                    if (xdata.XDataRecord[2].Value is string xsuf)
+                        suffix = xsuf ?? string.Empty;
+                    if (xdata.XDataRecord[3].Value is string xovr)
+                        textOverride = xovr ?? string.Empty;
+                }
+            }
+
             return new CadDimension(p1, p2, dimPos, isVert)
             {
                 TextHeight = textHeight,
-                ArrowSize = arrowSize
+                ArrowSize = arrowSize,
+                Precision = precision,
+                LinearScale = linearScale,
+                Suffix = suffix,
+                TextOverride = textOverride
             };
+        }
+
+        private static int DimensionToolDefaultPrecisionFallback(Dimension dxfDim)
+        {
+            if (dxfDim?.Style != null && dxfDim.Style.LengthPrecision >= 0 && dxfDim.Style.LengthPrecision <= 4)
+                return dxfDim.Style.LengthPrecision;
+            return NMDRAW.Tools.Draw.DimensionTool.DefaultPrecision;
         }
 
         private static void ReadTextExtendedMetadata(Text dxfText, CadText cadText)

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using NMDRAW.Geometry;
 
 namespace NMDRAW.Core.Entities
@@ -11,12 +11,29 @@ namespace NMDRAW.Core.Entities
         public bool IsVertical { get; set; }
         public double TextHeight { get; set; } = 6.0;
         public double ArrowSize { get; set; } = 3.5;
+        public int Precision { get; set; } = 2;
+        public double LinearScale { get; set; } = 1.0;
+        public string Suffix { get; set; } = string.Empty;
+        public string TextOverride { get; set; } = string.Empty;
 
         public override string EntityTypeName => "DIMENSION";
 
         public double MeasuredLength => IsVertical
             ? Math.Abs(SecondPoint.Y - FirstPoint.Y)
             : Math.Abs(SecondPoint.X - FirstPoint.X);
+
+        public string FormatDisplayText()
+        {
+            if (!string.IsNullOrWhiteSpace(TextOverride))
+                return TextOverride.Trim();
+
+            double scale = LinearScale > 1e-6 ? LinearScale : 1.0;
+            double scaledVal = MeasuredLength * scale;
+            int prec = Math.Max(0, Math.Min(4, Precision));
+            string fmt = "F" + prec.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string numStr = scaledVal.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture);
+            return string.IsNullOrEmpty(Suffix) ? numStr : (numStr + Suffix);
+        }
 
         public CadDimension() { }
 
@@ -154,7 +171,11 @@ namespace NMDRAW.Core.Entities
             var clone = new CadDimension(FirstPoint, SecondPoint, DimensionLinePoint, IsVertical)
             {
                 TextHeight = TextHeight,
-                ArrowSize = ArrowSize
+                ArrowSize = ArrowSize,
+                Precision = Precision,
+                LinearScale = LinearScale,
+                Suffix = Suffix ?? string.Empty,
+                TextOverride = TextOverride ?? string.Empty
             };
             CopyBaseTo(clone);
             return clone;

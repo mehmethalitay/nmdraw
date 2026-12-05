@@ -76,7 +76,8 @@ C                 Circle (Çember — D: Çap)
 A                 Arc (3 Nokta / C: Merkez Yay)
 T                 Text (Zengin Yazı Ekle)
 ED / Çift Tık     DDEDIT (Yazıyı Canlı Düzenle)
-DLI               Linear Dimension (Ölçü)</TextBlock>
+DLI               Linear Dimension (Ölçü)
+PROFIL / DIMSTYLE Kalıcı Kullanıcı &amp; Ölçü Profili</TextBlock>
 
                         <TextBlock Text="DÜZENLEME &amp; KONTUR KOMUTLARI" Foreground="#F87171" FontWeight="Bold" FontSize="12" Margin="0,12,0,6"/>
                         <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">M                 Move (Taşı)

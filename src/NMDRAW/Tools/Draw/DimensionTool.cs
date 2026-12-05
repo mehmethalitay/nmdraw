@@ -14,6 +14,9 @@ namespace NMDRAW.Tools.Draw
 
         public static double DefaultTextHeight { get; set; } = 6.0;
         public static double DefaultArrowSize { get; set; } = 3.5;
+        public static int DefaultPrecision { get; set; } = 2;
+        public static double DefaultLinearScale { get; set; } = 1.0;
+        public static string DefaultSuffix { get; set; } = string.Empty;
 
         private EditorContext _ctx;
         private Step _step;
@@ -166,7 +169,10 @@ namespace NMDRAW.Tools.Draw
             var dim = new CadDimension(_firstPt, _secondPt, dimLineLocation, isVert)
             {
                 TextHeight = DefaultTextHeight,
-                ArrowSize = DefaultArrowSize
+                ArrowSize = DefaultArrowSize,
+                Precision = DefaultPrecision,
+                LinearScale = DefaultLinearScale,
+                Suffix = DefaultSuffix ?? string.Empty
             };
 
             if (dim.MeasuredLength <= 1e-6)
@@ -178,9 +184,9 @@ namespace NMDRAW.Tools.Draw
             _ctx.Document.AddEntityWithUndo(dim, "Doğrusal Ölçü (Dimension)");
             _ctx.LogMessage(string.Format(
                 CultureInfo.InvariantCulture,
-                "Ölçü eklendi ({0}): {1:F2} mm",
+                "Ölçü eklendi ({0}): {1}",
                 isVert ? "Dikey" : "Yatay",
-                dim.MeasuredLength));
+                dim.FormatDisplayText()));
             _ctx.ReturnToDefaultTool();
         }
 
@@ -202,12 +208,15 @@ namespace NMDRAW.Tools.Draw
                 var previewDim = new CadDimension(_firstPt, _secondPt, _previewPt, isVert)
                 {
                     TextHeight = DefaultTextHeight,
-                    ArrowSize = DefaultArrowSize
+                    ArrowSize = DefaultArrowSize,
+                    Precision = DefaultPrecision,
+                    LinearScale = DefaultLinearScale,
+                    Suffix = DefaultSuffix ?? string.Empty
                 };
                 SkiaCanvasRenderer.DrawDimensionEntity(canvas, camera, previewDim, solidPaint);
 
                 string modeStr = isVert ? "Dikey" : "Yatay";
-                string badge = string.Format(CultureInfo.InvariantCulture, "{0}: {1:F2} mm", modeStr, previewDim.MeasuredLength);
+                string badge = string.Format(CultureInfo.InvariantCulture, "{0}: {1}", modeStr, previewDim.FormatDisplayText());
                 ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, badge);
             }
         }

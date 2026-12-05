@@ -12,6 +12,12 @@ namespace NMDRAW.Tools.Modify
     {
         private enum Step { EnterDistance, SelectEntity, PickSide }
 
+        public static double DefaultDistance
+        {
+            get => _lastDistance;
+            set { if (value > 1e-6) _lastDistance = value; }
+        }
+
         private static double _lastDistance = 10.0;
 
         private readonly ClipperOffsetService _offsetService = new ClipperOffsetService();

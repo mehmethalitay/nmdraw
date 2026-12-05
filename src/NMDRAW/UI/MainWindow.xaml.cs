@@ -43,6 +43,7 @@ namespace NMDRAW.UI
         private readonly DxfService _dxfService = new DxfService();
         private readonly CanvasScreenshotService _screenshotService = new CanvasScreenshotService();
         private readonly AppUpdateService _updateService = new AppUpdateService();
+        private readonly UserProfileService _profileService = new UserProfileService();
         private UpdateCheckInfo _latestUpdateInfo;
         private bool _isUpdatingApp;
 
@@ -67,8 +68,14 @@ namespace NMDRAW.UI
         private bool _suppressNestingBarEvents;
         private bool _suppressScaleBarEvents;
         private bool _suppressMhaEvents;
+        private bool _suppressProfileEvents;
+        private bool _isUiInitialized;
         private bool _isRightPanelCollapsed;
         private bool _isApplyingInlinePropertyEdit;
+
+        // Çoklu seçim tür filtresi ("ALL" veya EntityTypeName: "DIMENSION", "LINE", "CIRCLE" vb.)
+        private string _activePropertyTypeFilter = "ALL";
+        private ComboBox _propDimPrecisionCombo;
 
         // 0.4 sn Polyline tutamaç hover zamanlayıcısı ve yanıp sönen Skia Dynamic Input caret zamanlayıcısı
         private readonly DispatcherTimer _gripHoverTimer;
@@ -135,12 +142,18 @@ namespace NMDRAW.UI
             BtnAppUpdate.Content = "🔄 " + AppUpdateService.GetCurrentVersionDisplay();
             UpdateDefaultDxfUiState();
             PopulateRibbonAndPropertySelectors();
+            PopulateActiveProfileCombo();
+            ApplyActiveProfileToUiAndModes();
             RebuildWorkspaceTabStrip();
 
             CommandLine.CommandSubmitted += CommandLine_CommandSubmitted;
             CommandLine.EscapePressed += (s, e) => HandleEscape();
 
-            StatusBar.ModesChanged += (s, e) => SyncModesFromStatusBar();
+            StatusBar.ModesChanged += (s, e) =>
+            {
+                SyncModesFromStatusBar();
+                SaveCurrentStateToActiveProfile();
+            };
             SyncModesFromStatusBar();
 
             ActivateTool(_selectionTool);
@@ -148,6 +161,7 @@ namespace NMDRAW.UI
             UpdateDocumentSummary();
             RefreshPropertiesPanel();
             UpdateWindowTitle();
+            _isUiInitialized = true;
         }
 
         private WorkspaceTabSession CreateSessionObject()
@@ -186,7 +200,7 @@ namespace NMDRAW.UI
 
                 if (_isApplyingInlinePropertyEdit && _panelBoundEntity != null)
                     SyncPropertyControlsFromEntity(_panelBoundEntity);
-                else
+                else if (!_isApplyingInlinePropertyEdit)
                     RefreshPropertiesPanel();
 
                 UpdateSelectionStatusSummary();
@@ -1393,14 +1407,19 @@ namespace NMDRAW.UI
 
                 case "SC":
                 case "SCALE":
+                {
                     _lastCommandAlias = "SC";
-                    ActivateTool(new ScaleTool(singleAxisDefault: false)
+                    var scTool = new ScaleTool(singleAxisDefault: false)
                     {
                         OnAttachBar = AttachInteractiveScaleBar,
                         OnDetachBar = DetachInteractiveScaleBar,
                         OnStatsUpdated = SyncScaleBarFromTool
-                    });
+                    };
+                    if (_profileService.ActiveProfile != null && _profileService.ActiveProfile.ScalePreferCm)
+                        scTool.DisplayUnit = ScaleDisplayUnit.Centimeter;
+                    ActivateTool(scTool);
                     break;
+                }
 
                 case "SCX":
                 case "SCY":
@@ -1415,6 +1434,8 @@ namespace NMDRAW.UI
                         OnDetachBar = DetachInteractiveScaleBar,
                         OnStatsUpdated = SyncScaleBarFromTool
                     };
+                    if (_profileService.ActiveProfile != null && _profileService.ActiveProfile.ScalePreferCm)
+                        scxTool.DisplayUnit = ScaleDisplayUnit.Centimeter;
                     if (upper == "SCY")
                         scxTool.AxisMode = ScaleAxisLockMode.SingleAxisY;
                     ActivateTool(scxTool);
@@ -1582,6 +1603,15 @@ namespace NMDRAW.UI
 
                 case "DEFAULTDXF":
                     RegisterDefaultDxfWithFeedback();
+                    break;
+
+                case "PROFIL":
+                case "PROFILE":
+                case "DIMSTYLE":
+                case "D":
+                case "AYAR":
+                case "AYARLAR":
+                    OpenProfileSettingsDialog();
                     break;
 
                 case "UPDATE":
@@ -2016,6 +2046,7 @@ namespace NMDRAW.UI
                 : StatusBar.IsDynamicInputEnabled;
 
             CommandLine.AppendLog(label + ": " + (newState ? "AÇIK" : "KAPALI"));
+            SaveCurrentStateToActiveProfile();
             RefreshDynamicLockedPreview();
             CanvasHost.Focus();
         }
@@ -2177,13 +2208,13 @@ namespace NMDRAW.UI
 
         private void TxtMhaLen_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (_suppressMhaEvents || TxtMhaLen == null) return;
+            if (!_isUiInitialized || _suppressMhaEvents || TxtMhaLen == null) return;
             ApplyMhaLengthFromText(TxtMhaLen.Text);
         }
 
         private void TxtMhaGap_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (_suppressMhaEvents || TxtMhaGap == null) return;
+            if (!_isUiInitialized || _suppressMhaEvents || TxtMhaGap == null) return;
             ApplyMhaGapFromText(TxtMhaGap.Text);
         }
 
@@ -2192,6 +2223,7 @@ namespace NMDRAW.UI
             if (CommandInputParser.TryParseDouble(raw, out double len) && len >= 0.05 && len <= 100000.0)
             {
                 MhaTrimmerTool.CurrentLength = len;
+                SaveCurrentStateToActiveProfile();
                 if (_activeTool is MhaTrimmerTool mha)
                     mha.RefreshLivePreview();
             }
@@ -2202,6 +2234,7 @@ namespace NMDRAW.UI
             if (CommandInputParser.TryParseDouble(raw, out double gap) && gap >= 0.0001 && gap <= 5000.0)
             {
                 MhaTrimmerTool.CurrentGap = gap;
+                SaveCurrentStateToActiveProfile();
                 if (_activeTool is MhaTrimmerTool mha)
                     mha.RefreshLivePreview();
             }
@@ -2210,6 +2243,7 @@ namespace NMDRAW.UI
         private void BtnMhaDirectionToggle_Click(object sender, RoutedEventArgs e)
         {
             ToggleMhaOrientation();
+            SaveCurrentStateToActiveProfile();
             if (_activeTool is MhaTrimmerTool mha)
                 mha.RefreshLivePreview();
             CanvasHost.Focus();
@@ -2297,6 +2331,155 @@ namespace NMDRAW.UI
         private void BtnToggleRightPanel_Click(object sender, RoutedEventArgs e)
         {
             SetRightPanelCollapsed(!_isRightPanelCollapsed);
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
+        }
+
+        private void PopulateActiveProfileCombo()
+        {
+            if (ActiveProfileCombo == null) return;
+            _suppressProfileEvents = true;
+            ActiveProfileCombo.Items.Clear();
+            int selIdx = 0;
+            for (int i = 0; i < _profileService.Profiles.Count; i++)
+            {
+                var p = _profileService.Profiles[i];
+                ActiveProfileCombo.Items.Add(new ComboBoxItem { Content = p.Name, Tag = p.Name });
+                if (ReferenceEquals(p, _profileService.ActiveProfile) ||
+                    string.Equals(p.Name, _profileService.ActiveProfile?.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    selIdx = i;
+                }
+            }
+            if (ActiveProfileCombo.Items.Count > 0)
+                ActiveProfileCombo.SelectedIndex = selIdx;
+            _suppressProfileEvents = false;
+        }
+
+        private void ApplyActiveProfileToUiAndModes()
+        {
+            var p = _profileService.ActiveProfile;
+            if (p == null) return;
+
+            UserProfileService.ApplyProfileToStaticTools(p);
+            SyncMhaRibbonControlsFromTool();
+
+            StatusBar.IsGridEnabled = p.GridEnabled;
+            StatusBar.IsGridSnapEnabled = p.GridSnapEnabled;
+            StatusBar.IsSnapEnabled = p.OsnapEnabled;
+            StatusBar.IsOrthoEnabled = p.OrthoEnabled;
+            StatusBar.IsPolarEnabled = p.PolarEnabled && !p.OrthoEnabled;
+            StatusBar.IsOsnapTrackEnabled = p.OtrackEnabled;
+            StatusBar.IsDynamicInputEnabled = p.DynInputEnabled;
+            StatusBar.IsSnapEndEnabled = p.SnapEnd;
+            StatusBar.IsSnapMidEnabled = p.SnapMid;
+            StatusBar.IsSnapCenEnabled = p.SnapCen;
+            StatusBar.IsSnapIntEnabled = p.SnapInt;
+
+            SetRightPanelCollapsed(p.RightPanelCollapsed);
+            SyncModesFromStatusBar();
+        }
+
+        private void SaveCurrentStateToActiveProfile()
+        {
+            if (!_isUiInitialized || StatusBar == null) return;
+            var p = _profileService?.ActiveProfile;
+            if (p == null) return;
+
+            _profileService.SyncCurrentToolValuesIntoActiveProfile();
+            p.GridEnabled = StatusBar.IsGridEnabled;
+            p.GridSnapEnabled = StatusBar.IsGridSnapEnabled;
+            p.OsnapEnabled = StatusBar.IsSnapEnabled;
+            p.OrthoEnabled = StatusBar.IsOrthoEnabled;
+            p.PolarEnabled = StatusBar.IsPolarEnabled;
+            p.OtrackEnabled = StatusBar.IsOsnapTrackEnabled;
+            p.DynInputEnabled = StatusBar.IsDynamicInputEnabled;
+            p.SnapEnd = StatusBar.IsSnapEndEnabled;
+            p.SnapMid = StatusBar.IsSnapMidEnabled;
+            p.SnapCen = StatusBar.IsSnapCenEnabled;
+            p.SnapInt = StatusBar.IsSnapIntEnabled;
+            p.RightPanelCollapsed = _isRightPanelCollapsed;
+            _profileService.Save();
+        }
+
+        private void ActiveProfileCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressProfileEvents) return;
+            if (ActiveProfileCombo.SelectedItem is ComboBoxItem item && item.Tag is string profileName)
+            {
+                if (_profileService.SwitchActiveProfile(profileName))
+                {
+                    ApplyActiveProfileToUiAndModes();
+                    CommandLine.AppendLog(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Aktif profil yüklendi: {0} (Ölçü Yazı={1:0.##} mm, Ok={2:0.##} mm, Basamak={3})",
+                        profileName,
+                        DimensionTool.DefaultTextHeight,
+                        DimensionTool.DefaultArrowSize,
+                        DimensionTool.DefaultPrecision));
+                    SkiaCanvas.InvalidateVisual();
+                }
+            }
+            CanvasHost.Focus();
+        }
+
+        private void BtnProfileSettings_Click(object sender, RoutedEventArgs e)
+        {
+            OpenProfileSettingsDialog();
+        }
+
+        private void OpenProfileSettingsDialog()
+        {
+            SaveCurrentStateToActiveProfile();
+            var dlg = new ProfileSettingsDialog(_profileService, GetSystemFontNames()) { Owner = this };
+            bool? ok = dlg.ShowDialog();
+            PopulateActiveProfileCombo();
+            ApplyActiveProfileToUiAndModes();
+
+            if (ok == true)
+            {
+                var p = _profileService.ActiveProfile;
+                if (dlg.ApplyToExistingDimensions && p != null)
+                {
+                    var allDims = _document.Entities.OfType<CadDimension>().ToList();
+                    if (allDims.Count > 0)
+                    {
+                        var beforeList = allDims.Select(d => (CadDimension)d.Clone()).ToList();
+                        double th = p.DimTextHeight;
+                        double ar = p.DimArrowSize;
+                        int pr = p.DimPrecision;
+                        double ls = p.DimLinearScale;
+                        string sf = p.DimSuffix ?? string.Empty;
+
+                        _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                            "Profil Ölçü Stilini Tümüne Uygula",
+                            () =>
+                            {
+                                for (int i = 0; i < allDims.Count; i++)
+                                {
+                                    allDims[i].TextHeight = th;
+                                    allDims[i].ArrowSize = ar;
+                                    allDims[i].Precision = pr;
+                                    allDims[i].LinearScale = ls;
+                                    allDims[i].Suffix = sf;
+                                }
+                            },
+                            () =>
+                            {
+                                for (int i = 0; i < allDims.Count; i++)
+                                    CopyEntityStateInPlace(allDims[i], beforeList[i]);
+                            }));
+
+                        CommandLine.AppendLog(allDims.Count + " adet mevcut Dimension nesnesine profil ölçü stili uygulandı.");
+                    }
+                }
+
+                RefreshPropertiesPanel();
+                _renderer.InvalidateSceneCache();
+                SkiaCanvas.InvalidateVisual();
+                CommandLine.AppendLog("Profil ayarları kaydedildi ve sabitlendi: " + (_profileService.ActiveProfile?.Name ?? ""));
+            }
+
             CanvasHost.Focus();
         }
 
@@ -2405,6 +2588,8 @@ namespace NMDRAW.UI
 
         private void Window_Closing(object sender, CancelEventArgs e)
         {
+            SaveCurrentStateToActiveProfile();
+
             if (_isUpdatingApp)
                 return;
 
@@ -3055,7 +3240,36 @@ namespace NMDRAW.UI
             }));
         }
 
-        private void RefreshPropertiesPanel()
+        private List<CadEntity> GetFilteredSelectedEntities(IReadOnlyList<CadEntity> allSelected = null)
+        {
+            var src = allSelected ?? _document.GetSelectedEntities();
+            if (src.Count == 0 || string.IsNullOrEmpty(_activePropertyTypeFilter) ||
+                string.Equals(_activePropertyTypeFilter, "ALL", StringComparison.OrdinalIgnoreCase))
+            {
+                return src is List<CadEntity> asList ? asList : src.ToList();
+            }
+
+            var filtered = new List<CadEntity>();
+            for (int i = 0; i < src.Count; i++)
+            {
+                if (string.Equals(src[i].EntityTypeName, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase))
+                    filtered.Add(src[i]);
+            }
+            return filtered.Count > 0 ? filtered : (src is List<CadEntity> l2 ? l2 : src.ToList());
+        }
+
+        private void PropTypeFilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressPropertyEvents) return;
+            if (PropTypeFilterCombo.SelectedItem is ComboBoxItem item && item.Tag is string filterTag)
+            {
+                _activePropertyTypeFilter = filterTag;
+                RefreshPropertiesPanel(preserveTypeFilter: true);
+                CanvasHost.Focus();
+            }
+        }
+
+        private void RefreshPropertiesPanel(bool preserveTypeFilter = false)
         {
             CommitPendingLiveTextEdit();
 
@@ -3066,107 +3280,586 @@ namespace NMDRAW.UI
             _propFontCombo = null;
             _propBoldToggle = null;
             _propItalicToggle = null;
+            _propDimPrecisionCombo = null;
             _panelBoundEntity = null;
             _liveEditTarget = null;
             BtnApplyNumericProps.Visibility = Visibility.Collapsed;
             PropPolylineClosedCheck.Visibility = Visibility.Collapsed;
 
-            var selected = _document.GetSelectedEntities();
-            if (selected.Count == 0)
+            var allSelected = _document.GetSelectedEntities();
+            if (allSelected.Count == 0)
             {
+                _activePropertyTypeFilter = "ALL";
+                PropTypeFilterRow.Visibility = Visibility.Collapsed;
                 PropSelectionTitle.Text = "Seçili Nesne Yok";
                 PropCommonPanel.Visibility = Visibility.Collapsed;
                 _suppressPropertyEvents = false;
                 return;
             }
 
-            PropCommonPanel.Visibility = Visibility.Visible;
-            SelectComboTag(PropLayerCombo, selected[0].Layer);
-            SelectComboColor(PropColorCombo, selected[0].Color);
-            SelectComboTag(PropLineTypeCombo, selected[0].LineType ?? "Continuous");
+            // Seçimdeki farklı nesne türlerini grupla (Örn: DIMENSION (4), LINE (8))
+            var typeGroups = allSelected
+                .GroupBy(e => e.EntityTypeName, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count())
+                .ToList();
 
-            if (selected.Count > 1)
+            if (!preserveTypeFilter)
             {
-                PropSelectionTitle.Text = string.Format("Çoklu Seçim ({0} nesne)", selected.Count);
-                AddReadOnlyRow("SelectedCount", "Seçili Adet", selected.Count.ToString(CultureInfo.InvariantCulture));
+                if (typeGroups.Count == 1)
+                {
+                    _activePropertyTypeFilter = "ALL";
+                }
+                else if (!string.Equals(_activePropertyTypeFilter, "ALL", StringComparison.OrdinalIgnoreCase) &&
+                         !typeGroups.Any(g => string.Equals(g.Key, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _activePropertyTypeFilter = "ALL";
+                }
+            }
+
+            if (typeGroups.Count > 1)
+            {
+                PropTypeFilterRow.Visibility = Visibility.Visible;
+                PropTypeFilterCombo.Items.Clear();
+                PropTypeFilterCombo.Items.Add(new ComboBoxItem
+                {
+                    Content = string.Format("Tüm Seçim ({0} nesne)", allSelected.Count),
+                    Tag = "ALL"
+                });
+
+                int selFilterIdx = 0;
+                for (int i = 0; i < typeGroups.Count; i++)
+                {
+                    var grp = typeGroups[i];
+                    PropTypeFilterCombo.Items.Add(new ComboBoxItem
+                    {
+                        Content = string.Format("{0} ({1} adet)", grp.Key, grp.Count()),
+                        Tag = grp.Key
+                    });
+                    if (string.Equals(grp.Key, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase))
+                        selFilterIdx = i + 1;
+                }
+                PropTypeFilterCombo.SelectedIndex = selFilterIdx;
+            }
+            else
+            {
+                _activePropertyTypeFilter = "ALL";
+                PropTypeFilterRow.Visibility = Visibility.Collapsed;
+            }
+
+            var targetList = GetFilteredSelectedEntities(allSelected);
+            PropCommonPanel.Visibility = Visibility.Visible;
+
+            bool sameLayer = targetList.All(x => string.Equals(x.Layer, targetList[0].Layer, StringComparison.OrdinalIgnoreCase));
+            bool sameColor = targetList.All(x => x.Color.Equals(targetList[0].Color));
+            bool sameLt = targetList.All(x => string.Equals(x.LineType ?? "Continuous", targetList[0].LineType ?? "Continuous", StringComparison.OrdinalIgnoreCase));
+
+            if (sameLayer) SelectComboTag(PropLayerCombo, targetList[0].Layer);
+            else PropLayerCombo.SelectedIndex = -1;
+
+            if (sameColor) SelectComboColor(PropColorCombo, targetList[0].Color);
+            else PropColorCombo.SelectedIndex = -1;
+
+            if (sameLt) SelectComboTag(PropLineTypeCombo, targetList[0].LineType ?? "Continuous");
+            else PropLineTypeCombo.SelectedIndex = -1;
+
+            // Hedef listedeki nesnelerin tamamı aynı tür mü kontrol et
+            string uniformType = targetList[0].EntityTypeName;
+            bool isHomogeneous = targetList.All(x => string.Equals(x.EntityTypeName, uniformType, StringComparison.OrdinalIgnoreCase));
+
+            if (!isHomogeneous)
+            {
+                PropSelectionTitle.Text = string.Format("Karışık Seçim ({0} nesne)", targetList.Count);
+                AddReadOnlyRow("SelectedCount", "Seçili Adet", targetList.Count.ToString(CultureInfo.InvariantCulture));
+                foreach (var g in typeGroups)
+                {
+                    AddReadOnlyRow("Cnt_" + g.Key, g.Key, g.Count().ToString(CultureInfo.InvariantCulture) + " adet");
+                }
                 _suppressPropertyEvents = false;
                 return;
             }
 
-            var entity = selected[0];
-            _panelBoundEntity = entity;
-            PropSelectionTitle.Text = entity.EntityTypeName;
-
-            switch (entity)
+            // === TEKLİ SEÇİM ===
+            if (targetList.Count == 1 && allSelected.Count == 1)
             {
-                case CadText text:
-                    _liveEditTarget = text;
-                    _liveEditOriginalText = text.Text ?? string.Empty;
-                    _hasUncommittedLiveTextChange = false;
+                var entity = targetList[0];
+                _panelBoundEntity = entity;
+                PropSelectionTitle.Text = entity.EntityTypeName;
 
-                    AddLiveTextContentRow(text);
-                    AddTextFontFamilyRow(text);
-                    AddTextStyleButtonsRow(text);
-                    AddEditableRow("Height", "Yükseklik (mm)", Fmt3(text.Height));
-                    AddEditableRow("LetterSpacing", "Harf Aralığı", Fmt2(text.LetterSpacing));
-                    AddEditableRow("Rotation", "Dönüş Açısı (°)", Fmt2(text.Rotation));
-                    AddEditableRow("PosX", "Konum X", Fmt3(text.Position.X));
-                    AddEditableRow("PosY", "Konum Y", Fmt3(text.Position.Y));
-                    BtnApplyNumericProps.Visibility = Visibility.Visible;
-                    break;
+                switch (entity)
+                {
+                    case CadText text:
+                        _liveEditTarget = text;
+                        _liveEditOriginalText = text.Text ?? string.Empty;
+                        _hasUncommittedLiveTextChange = false;
 
-                case CadLine line:
-                    AddEditableRow("StartX", "Başlangıç X", Fmt3(line.Start.X));
-                    AddEditableRow("StartY", "Başlangıç Y", Fmt3(line.Start.Y));
-                    AddEditableRow("EndX", "Bitiş X", Fmt3(line.End.X));
-                    AddEditableRow("EndY", "Bitiş Y", Fmt3(line.End.Y));
-                    AddEditableRow("Length", "Uzunluk (mm)", Fmt3(line.Length));
-                    AddEditableRow("Angle", "Açı (°)", Fmt2(line.AngleDegrees));
-                    BtnApplyNumericProps.Visibility = Visibility.Visible;
-                    break;
-
-                case CadCircle circle:
-                    AddEditableRow("CenterX", "Merkez X", Fmt3(circle.Center.X));
-                    AddEditableRow("CenterY", "Merkez Y", Fmt3(circle.Center.Y));
-                    AddEditableRow("Radius", "Yarıçap (R)", Fmt3(circle.Radius));
-                    AddEditableRow("Diameter", "Çap (D)", Fmt3(circle.Diameter));
-                    AddReadOnlyRow("Circumference", "Çevre", Fmt3(circle.Circumference) + " mm");
-                    BtnApplyNumericProps.Visibility = Visibility.Visible;
-                    break;
-
-                case CadArc arc:
-                    AddEditableRow("CenterX", "Merkez X", Fmt3(arc.Center.X));
-                    AddEditableRow("CenterY", "Merkez Y", Fmt3(arc.Center.Y));
-                    AddEditableRow("Radius", "Yarıçap (R)", Fmt3(arc.Radius));
-                    AddEditableRow("StartAngle", "Başlangıç ∠", Fmt2(arc.StartAngle));
-                    AddEditableRow("EndAngle", "Bitiş ∠", Fmt2(arc.EndAngle));
-                    AddReadOnlyRow("ArcLength", "Yay Boyu", Fmt3(arc.ArcLength) + " mm");
-                    BtnApplyNumericProps.Visibility = Visibility.Visible;
-                    break;
-
-                case CadPolyline poly:
-                    AddReadOnlyRow("VertexCount", "Köşe Sayısı", poly.Vertices.Count.ToString(CultureInfo.InvariantCulture));
-                    AddReadOnlyRow("TotalLength", "Toplam Uzunluk", Fmt3(poly.TotalLength) + " mm");
-                    if (poly.Vertices.Count > 0)
-                    {
-                        AddEditableRow("Vertex0X", "1. Köşe X", Fmt3(poly.Vertices[0].Position.X));
-                        AddEditableRow("Vertex0Y", "1. Köşe Y", Fmt3(poly.Vertices[0].Position.Y));
+                        AddLiveTextContentRow(text);
+                        AddBatchOrSingleTextFontRow(new List<CadText> { text });
+                        AddBatchOrSingleTextStyleRow(new List<CadText> { text });
+                        AddEditableRow("Height", "Yükseklik (mm)", Fmt3(text.Height));
+                        AddEditableRow("LetterSpacing", "Harf Aralığı", Fmt2(text.LetterSpacing));
+                        AddEditableRow("Rotation", "Dönüş Açısı (°)", Fmt2(text.Rotation));
+                        AddEditableRow("PosX", "Konum X", Fmt3(text.Position.X));
+                        AddEditableRow("PosY", "Konum Y", Fmt3(text.Position.Y));
                         BtnApplyNumericProps.Visibility = Visibility.Visible;
-                    }
-                    PropPolylineClosedCheck.IsChecked = poly.IsClosed;
+                        break;
+
+                    case CadLine line:
+                        AddEditableRow("StartX", "Başlangıç X", Fmt3(line.Start.X));
+                        AddEditableRow("StartY", "Başlangıç Y", Fmt3(line.Start.Y));
+                        AddEditableRow("EndX", "Bitiş X", Fmt3(line.End.X));
+                        AddEditableRow("EndY", "Bitiş Y", Fmt3(line.End.Y));
+                        AddEditableRow("Length", "Uzunluk (mm)", Fmt3(line.Length));
+                        AddEditableRow("Angle", "Açı (°)", Fmt2(line.AngleDegrees));
+                        BtnApplyNumericProps.Visibility = Visibility.Visible;
+                        break;
+
+                    case CadCircle circle:
+                        AddEditableRow("CenterX", "Merkez X", Fmt3(circle.Center.X));
+                        AddEditableRow("CenterY", "Merkez Y", Fmt3(circle.Center.Y));
+                        AddEditableRow("Radius", "Yarıçap (R)", Fmt3(circle.Radius));
+                        AddEditableRow("Diameter", "Çap (D)", Fmt3(circle.Diameter));
+                        AddReadOnlyRow("Circumference", "Çevre", Fmt3(circle.Circumference) + " mm");
+                        BtnApplyNumericProps.Visibility = Visibility.Visible;
+                        break;
+
+                    case CadArc arc:
+                        AddEditableRow("CenterX", "Merkez X", Fmt3(arc.Center.X));
+                        AddEditableRow("CenterY", "Merkez Y", Fmt3(arc.Center.Y));
+                        AddEditableRow("Radius", "Yarıçap (R)", Fmt3(arc.Radius));
+                        AddEditableRow("StartAngle", "Başlangıç ∠", Fmt2(arc.StartAngle));
+                        AddEditableRow("EndAngle", "Bitiş ∠", Fmt2(arc.EndAngle));
+                        AddReadOnlyRow("ArcLength", "Yay Boyu", Fmt3(arc.ArcLength) + " mm");
+                        BtnApplyNumericProps.Visibility = Visibility.Visible;
+                        break;
+
+                    case CadPolyline poly:
+                        AddReadOnlyRow("VertexCount", "Köşe Sayısı", poly.Vertices.Count.ToString(CultureInfo.InvariantCulture));
+                        AddReadOnlyRow("TotalLength", "Toplam Uzunluk", Fmt3(poly.TotalLength) + " mm");
+                        if (poly.Vertices.Count > 0)
+                        {
+                            AddEditableRow("Vertex0X", "1. Köşe X", Fmt3(poly.Vertices[0].Position.X));
+                            AddEditableRow("Vertex0Y", "1. Köşe Y", Fmt3(poly.Vertices[0].Position.Y));
+                            BtnApplyNumericProps.Visibility = Visibility.Visible;
+                        }
+                        PropPolylineClosedCheck.IsChecked = poly.IsClosed;
+                        PropPolylineClosedCheck.Visibility = Visibility.Visible;
+                        break;
+
+                    case CadDimension dim:
+                        AddReadOnlyRow("MeasuredLen", "Gerçek Ölçü", Fmt3(dim.MeasuredLength) + " mm");
+                        AddReadOnlyRow("ShownText", "Görünüm", dim.FormatDisplayText());
+                        AddReadOnlyRow("Alignment", "Hizalama", dim.IsVertical ? "Dikey (90°)" : "Yatay (0°)");
+                        AddDimensionPrecisionRow(new List<CadDimension> { dim });
+                        AddEditableRow("DimTextHeight", "Yazı Boyutu", Fmt2(dim.TextHeight));
+                        AddEditableRow("DimArrowSize", "Ok Boyutu", Fmt2(dim.ArrowSize));
+                        AddEditableRow("DimLinearScale", "Birim Çarpanı", dim.LinearScale.ToString("0.####", CultureInfo.InvariantCulture));
+                        AddEditableTextRow("DimSuffix", "Birim Soneki", dim.Suffix ?? string.Empty, "Örn: boş veya ' mm' / ' cm'");
+                        AddEditableTextRow("DimTextOverride", "Özel Metin", dim.TextOverride ?? string.Empty, "Boş bırakılırsa otomatik hesaplanan ölçü yazar");
+                        BtnApplyNumericProps.Visibility = Visibility.Visible;
+                        break;
+                }
+
+                _suppressPropertyEvents = false;
+                return;
+            }
+
+            // === AYNI TÜR ÇOKLU SEÇİM (Örn: 4+ DIMENSION, ÇOKLU LINE, CIRCLE, TEXT, ARC, POLYLINE) ===
+            PropSelectionTitle.Text = string.Format("{0} ({1} adet seçili)", uniformType, targetList.Count);
+            AddReadOnlyRow("SelectedCount", "Düzenlenen", targetList.Count.ToString(CultureInfo.InvariantCulture) + " adet");
+
+            switch (targetList[0])
+            {
+                case CadDimension _:
+                {
+                    var dims = targetList.OfType<CadDimension>().ToList();
+                    AddDimensionPrecisionRow(dims);
+                    AddEditableRow("DimTextHeight", "Yazı Boyutu", SharedDoubleText(dims, d => d.TextHeight, "F2"));
+                    AddEditableRow("DimArrowSize", "Ok Boyutu", SharedDoubleText(dims, d => d.ArrowSize, "F2"));
+                    AddEditableRow("DimLinearScale", "Birim Çarpanı", SharedDoubleText(dims, d => d.LinearScale, "0.####"));
+                    AddEditableTextRow("DimSuffix", "Birim Soneki", SharedStringText(dims, d => d.Suffix ?? string.Empty), "Tüm seçili ölçülere eklenecek sonek (örn: ' cm')");
+                    AddEditableTextRow("DimTextOverride", "Özel Metin", SharedStringText(dims, d => d.TextOverride ?? string.Empty), "Boş bırakılırsa değiştirilmez; otomatik ölçüye dönmek için AUTO yazın");
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+                }
+
+                case CadLine _:
+                {
+                    var lines = targetList.OfType<CadLine>().ToList();
+                    double sumLen = lines.Sum(l => l.Length);
+                    AddReadOnlyRow("BatchTotalLen", "Toplam Boy", Fmt3(sumLen) + " mm");
+                    AddEditableRow("Length", "Ortak Uzunluk", SharedDoubleText(lines, l => l.Length, "F3"));
+                    AddEditableRow("Angle", "Ortak Açı (°)", SharedDoubleText(lines, l => l.AngleDegrees, "F2"));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+                }
+
+                case CadCircle _:
+                {
+                    var circles = targetList.OfType<CadCircle>().ToList();
+                    AddEditableRow("Radius", "Ortak Yarıçap", SharedDoubleText(circles, c => c.Radius, "F3"));
+                    AddEditableRow("Diameter", "Ortak Çap (D)", SharedDoubleText(circles, c => c.Diameter, "F3"));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+                }
+
+                case CadArc _:
+                {
+                    var arcs = targetList.OfType<CadArc>().ToList();
+                    AddEditableRow("Radius", "Ortak Yarıçap", SharedDoubleText(arcs, a => a.Radius, "F3"));
+                    AddEditableRow("StartAngle", "Başlangıç ∠", SharedDoubleText(arcs, a => a.StartAngle, "F2"));
+                    AddEditableRow("EndAngle", "Bitiş ∠", SharedDoubleText(arcs, a => a.EndAngle, "F2"));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+                }
+
+                case CadText _:
+                {
+                    var texts = targetList.OfType<CadText>().ToList();
+                    AddBatchOrSingleTextFontRow(texts);
+                    AddBatchOrSingleTextStyleRow(texts);
+                    AddEditableTextRow("BatchTextContent", "Ortak Metin", SharedStringText(texts, t => t.Text ?? string.Empty), "Doldurulursa seçili tüm yazıların metnini değiştirir");
+                    AddEditableRow("Height", "Yükseklik (mm)", SharedDoubleText(texts, t => t.Height, "F3"));
+                    AddEditableRow("LetterSpacing", "Harf Aralığı", SharedDoubleText(texts, t => t.LetterSpacing, "F2"));
+                    AddEditableRow("Rotation", "Dönüş Açısı (°)", SharedDoubleText(texts, t => t.Rotation, "F2"));
+                    BtnApplyNumericProps.Visibility = Visibility.Visible;
+                    break;
+                }
+
+                case CadPolyline _:
+                {
+                    var polys = targetList.OfType<CadPolyline>().ToList();
+                    double totalPolyLen = polys.Sum(p => p.TotalLength);
+                    AddReadOnlyRow("TotalLength", "Toplam Uzunluk", Fmt3(totalPolyLen) + " mm");
+                    bool allClosed = polys.All(p => p.IsClosed);
+                    bool allOpen = polys.All(p => !p.IsClosed);
+                    PropPolylineClosedCheck.IsThreeState = !(allClosed || allOpen);
+                    PropPolylineClosedCheck.IsChecked = allClosed ? true : (allOpen ? (bool?)false : null);
                     PropPolylineClosedCheck.Visibility = Visibility.Visible;
                     break;
-
-                case CadDimension dim:
-                    AddReadOnlyRow("MeasuredLen", "Ölçü (mm)", Fmt3(dim.MeasuredLength));
-                    AddReadOnlyRow("Alignment", "Hizalama", dim.IsVertical ? "Dikey (90°)" : "Yatay (0°)");
-                    AddEditableRow("DimTextHeight", "Yazı Boyutu", Fmt2(dim.TextHeight));
-                    AddEditableRow("DimArrowSize", "Ok Boyutu", Fmt2(dim.ArrowSize));
-                    BtnApplyNumericProps.Visibility = Visibility.Visible;
-                    break;
+                }
             }
 
             _suppressPropertyEvents = false;
+        }
+
+        private static string SharedDoubleText<T>(IReadOnlyList<T> items, Func<T, double> selector, string format)
+        {
+            if (items == null || items.Count == 0) return string.Empty;
+            double first = selector(items[0]);
+            for (int i = 1; i < items.Count; i++)
+            {
+                if (Math.Abs(selector(items[i]) - first) > 1e-4)
+                    return string.Empty;
+            }
+            return first.ToString(format, CultureInfo.InvariantCulture);
+        }
+
+        private static string SharedStringText<T>(IReadOnlyList<T> items, Func<T, string> selector)
+        {
+            if (items == null || items.Count == 0) return string.Empty;
+            string first = selector(items[0]) ?? string.Empty;
+            for (int i = 1; i < items.Count; i++)
+            {
+                if (!string.Equals(selector(items[i]) ?? string.Empty, first, StringComparison.Ordinal))
+                    return string.Empty;
+            }
+            return first;
+        }
+
+        private void AddDimensionPrecisionRow(IReadOnlyList<CadDimension> dims)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Basamak",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var combo = new ComboBox
+            {
+                Height = 25,
+                Focusable = false,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            combo.Items.Add(new ComboBoxItem { Content = "0 (Tam Sayı)", Tag = 0 });
+            combo.Items.Add(new ComboBoxItem { Content = "0.0 (1 Basamak)", Tag = 1 });
+            combo.Items.Add(new ComboBoxItem { Content = "0.00 (2 Basamak)", Tag = 2 });
+            combo.Items.Add(new ComboBoxItem { Content = "0.000 (3 Basamak)", Tag = 3 });
+
+            bool samePrec = dims.All(d => d.Precision == dims[0].Precision);
+            combo.SelectedIndex = samePrec ? Math.Max(0, Math.Min(3, dims[0].Precision)) : -1;
+
+            combo.SelectionChanged += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                if (!(combo.SelectedItem is ComboBoxItem ci) || !(ci.Tag is int targetPrec))
+                    return;
+
+                var activeDims = GetFilteredSelectedEntities().OfType<CadDimension>().ToList();
+                if (activeDims.Count == 0) return;
+
+                var oldPrecs = activeDims.Select(d => d.Precision).ToList();
+                DimensionTool.DefaultPrecision = targetPrec;
+                SaveCurrentStateToActiveProfile();
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "Ölçü Basamak Sayısı Değiştir",
+                        () => { for (int i = 0; i < activeDims.Count; i++) activeDims[i].Precision = targetPrec; },
+                        () => { for (int i = 0; i < activeDims.Count; i++) activeDims[i].Precision = oldPrecs[i]; }));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+
+                if (_panelBoundEntity is CadDimension singleDim)
+                    SetReadOnlyLabel("ShownText", singleDim.FormatDisplayText());
+
+                _renderer.InvalidateSceneCache();
+                SkiaCanvas.InvalidateVisual();
+                CanvasHost.Focus();
+            };
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(combo, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(combo);
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propDimPrecisionCombo = combo;
+        }
+
+        private void AddEditableTextRow(string key, string label, string initialValue, string tooltip = null)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = label,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var tb = new TextBox
+            {
+                Text = initialValue ?? string.Empty,
+                Style = (Style)Application.Current.FindResource("DarkInputBoxStyle"),
+                FontFamily = new FontFamily("Segoe UI"),
+                ToolTip = tooltip,
+                Tag = key + "|HAS_TYPED:0"
+            };
+
+            tb.TextChanged += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                tb.Tag = key + "|HAS_TYPED:1";
+            };
+            tb.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    ApplyNumericProperties(key);
+                    CanvasHost.Focus();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.Escape)
+                {
+                    RefreshPropertiesPanel(preserveTypeFilter: true);
+                    CanvasHost.Focus();
+                    e.Handled = true;
+                }
+            };
+            tb.LostFocus += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                if ((tb.Tag as string)?.EndsWith("|HAS_TYPED:1", StringComparison.Ordinal) == true)
+                    ApplyNumericProperties(key);
+            };
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(tb, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(tb);
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propInputs[key] = tb;
+        }
+
+        private void AddBatchOrSingleTextFontRow(IReadOnlyList<CadText> texts)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Yazı Tipi",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            bool sameFont = texts.All(t => string.Equals(t.FontFamily ?? "Arial", texts[0].FontFamily ?? "Arial", StringComparison.OrdinalIgnoreCase));
+            var combo = new ComboBox
+            {
+                Height = 25,
+                Focusable = false,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ItemsSource = GetSystemFontNames(),
+                SelectedItem = sameFont ? FindMatchingFontItem(texts[0].FontFamily) : null
+            };
+
+            combo.SelectionChanged += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                string newFont = combo.SelectedItem as string;
+                if (string.IsNullOrWhiteSpace(newFont)) return;
+
+                CommitPendingLiveTextEdit();
+                var targetTexts = GetFilteredSelectedEntities().OfType<CadText>().ToList();
+                if (targetTexts.Count == 0) return;
+
+                var oldFonts = targetTexts.Select(t => t.FontFamily).ToList();
+                TextTool.DefaultFontFamily = newFont;
+                SaveCurrentStateToActiveProfile();
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "Yazı Tipi Değiştir",
+                        () => { for (int i = 0; i < targetTexts.Count; i++) targetTexts[i].FontFamily = newFont; },
+                        () => { for (int i = 0; i < targetTexts.Count; i++) targetTexts[i].FontFamily = oldFonts[i]; }));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                _renderer.InvalidateSceneCache();
+                SkiaCanvas.InvalidateVisual();
+                CanvasHost.Focus();
+            };
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(combo, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(combo);
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propFontCombo = combo;
+        }
+
+        private void AddBatchOrSingleTextStyleRow(IReadOnlyList<CadText> texts)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 4) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Yazı Stili",
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                FontSize = 11.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal };
+            bool allBold = texts.All(t => t.IsBold);
+            bool allItalic = texts.All(t => t.IsItalic);
+
+            var btnBold = new ToggleButton
+            {
+                Content = "B",
+                FontWeight = FontWeights.Bold,
+                ToolTip = "Kalın (Bold)",
+                IsChecked = allBold,
+                Style = (Style)Application.Current.FindResource("MiniStyleToggleStyle")
+            };
+
+            var btnItalic = new ToggleButton
+            {
+                Content = "I",
+                FontStyle = FontStyles.Italic,
+                FontFamily = new FontFamily("Georgia"),
+                FontWeight = FontWeights.Bold,
+                ToolTip = "İtalik (Italic)",
+                IsChecked = allItalic,
+                Style = (Style)Application.Current.FindResource("MiniStyleToggleStyle")
+            };
+
+            btnBold.Click += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                CommitPendingLiveTextEdit();
+                var targetTexts = GetFilteredSelectedEntities().OfType<CadText>().ToList();
+                if (targetTexts.Count == 0) return;
+
+                bool targetBold = btnBold.IsChecked == true;
+                var oldVals = targetTexts.Select(t => t.IsBold).ToList();
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "Kalın (Bold) Değiştir",
+                        () => { for (int i = 0; i < targetTexts.Count; i++) targetTexts[i].IsBold = targetBold; },
+                        () => { for (int i = 0; i < targetTexts.Count; i++) targetTexts[i].IsBold = oldVals[i]; }));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                _renderer.InvalidateSceneCache();
+                SkiaCanvas.InvalidateVisual();
+                CanvasHost.Focus();
+            };
+
+            btnItalic.Click += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                CommitPendingLiveTextEdit();
+                var targetTexts = GetFilteredSelectedEntities().OfType<CadText>().ToList();
+                if (targetTexts.Count == 0) return;
+
+                bool targetItalic = btnItalic.IsChecked == true;
+                var oldVals = targetTexts.Select(t => t.IsItalic).ToList();
+
+                _isApplyingInlinePropertyEdit = true;
+                try
+                {
+                    _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                        "İtalik (Italic) Değiştir",
+                        () => { for (int i = 0; i < targetTexts.Count; i++) targetTexts[i].IsItalic = targetItalic; },
+                        () => { for (int i = 0; i < targetTexts.Count; i++) targetTexts[i].IsItalic = oldVals[i]; }));
+                }
+                finally
+                {
+                    _isApplyingInlinePropertyEdit = false;
+                }
+                _renderer.InvalidateSceneCache();
+                SkiaCanvas.InvalidateVisual();
+                CanvasHost.Focus();
+            };
+
+            btnRow.Children.Add(btnBold);
+            btnRow.Children.Add(btnItalic);
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(btnRow, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(btnRow);
+            PropEditableFieldsPanel.Children.Add(grid);
+
+            _propBoldToggle = btnBold;
+            _propItalicToggle = btnItalic;
         }
 
         private void SyncPropertyControlsFromEntity(CadEntity entity)
@@ -3233,9 +3926,15 @@ namespace NMDRAW.UI
                     break;
 
                 case CadDimension dim:
-                    SetReadOnlyLabel("MeasuredLen", Fmt3(dim.MeasuredLength));
+                    SetReadOnlyLabel("MeasuredLen", Fmt3(dim.MeasuredLength) + " mm");
+                    SetReadOnlyLabel("ShownText", dim.FormatDisplayText());
                     SetTextBoxIfUnfocused("DimTextHeight", Fmt2(dim.TextHeight));
                     SetTextBoxIfUnfocused("DimArrowSize", Fmt2(dim.ArrowSize));
+                    SetTextBoxIfUnfocused("DimLinearScale", dim.LinearScale.ToString("0.####", CultureInfo.InvariantCulture));
+                    SetTextBoxIfUnfocused("DimSuffix", dim.Suffix ?? string.Empty);
+                    SetTextBoxIfUnfocused("DimTextOverride", dim.TextOverride ?? string.Empty);
+                    if (_propDimPrecisionCombo != null)
+                        _propDimPrecisionCombo.SelectedIndex = Math.Max(0, Math.Min(3, dim.Precision));
                     break;
             }
 
@@ -3685,17 +4384,195 @@ namespace NMDRAW.UI
                     td.IsVertical = sd.IsVertical;
                     td.TextHeight = sd.TextHeight;
                     td.ArrowSize = sd.ArrowSize;
+                    td.Precision = sd.Precision;
+                    td.LinearScale = sd.LinearScale;
+                    td.Suffix = sd.Suffix;
+                    td.TextOverride = sd.TextOverride;
                     break;
             }
+        }
+
+        private bool HasTypedTextInput(string key, out string rawVal)
+        {
+            rawVal = string.Empty;
+            if (!_propInputs.TryGetValue(key, out TextBox tb))
+                return false;
+            rawVal = tb.Text ?? string.Empty;
+            string tag = tb.Tag as string;
+            if (tag != null && tag.EndsWith("|HAS_TYPED:1", StringComparison.Ordinal))
+                return true;
+            return false;
+        }
+
+        private void ResetTypedTextFlag(string key)
+        {
+            if (_propInputs.TryGetValue(key, out TextBox tb))
+                tb.Tag = key + "|HAS_TYPED:0";
+        }
+
+        private void ApplyBatchProperties(IReadOnlyList<CadEntity> targets, string editedFieldKey)
+        {
+            if (targets == null || targets.Count == 0) return;
+
+            var beforeList = targets.Select(e => e.Clone()).ToList();
+            var afterList = targets.Select(e => e.Clone()).ToList();
+            bool anyChange = false;
+
+            bool hasDth = TryGetInputDouble("DimTextHeight", out double dth) && dth > 0.1;
+            bool hasDas = TryGetInputDouble("DimArrowSize", out double das) && das > 0.1;
+            bool hasDls = TryGetInputDouble("DimLinearScale", out double dls) && dls > 1e-6;
+            bool typedSuffix = HasTypedTextInput("DimSuffix", out string newSuffix);
+            bool typedOverride = HasTypedTextInput("DimTextOverride", out string newOverride);
+
+            bool hasLen = TryGetInputDouble("Length", out double batchLen) && batchLen > 1e-7;
+            bool hasAng = TryGetInputDouble("Angle", out double batchAng);
+            bool hasRad = TryGetInputDouble("Radius", out double batchRad) && batchRad > 1e-7;
+            bool hasDia = TryGetInputDouble("Diameter", out double batchDia) && batchDia > 1e-7;
+            bool hasSa = TryGetInputDouble("StartAngle", out double batchSa);
+            bool hasEa = TryGetInputDouble("EndAngle", out double batchEa);
+
+            bool typedBatchTxt = HasTypedTextInput("BatchTextContent", out string batchTxtContent) && !string.IsNullOrWhiteSpace(batchTxtContent);
+            bool hasTxtH = TryGetInputDouble("Height", out double batchTxtH) && batchTxtH > 0.05;
+            bool hasTxtLs = TryGetInputDouble("LetterSpacing", out double batchTxtLs) && batchTxtLs >= 0.2 && batchTxtLs <= 5.0;
+            bool hasTxtRot = TryGetInputDouble("Rotation", out double batchTxtRot);
+
+            for (int i = 0; i < afterList.Count; i++)
+            {
+                switch (afterList[i])
+                {
+                    case CadDimension dim:
+                        if (hasDth && Math.Abs(dim.TextHeight - dth) > 1e-4) { dim.TextHeight = dth; anyChange = true; }
+                        if (hasDas && Math.Abs(dim.ArrowSize - das) > 1e-4) { dim.ArrowSize = das; anyChange = true; }
+                        if (hasDls && Math.Abs(dim.LinearScale - dls) > 1e-6) { dim.LinearScale = dls; anyChange = true; }
+                        if (typedSuffix && !string.Equals(dim.Suffix ?? string.Empty, newSuffix, StringComparison.Ordinal))
+                        {
+                            dim.Suffix = newSuffix;
+                            anyChange = true;
+                        }
+                        if (typedOverride)
+                        {
+                            string targetOvr = string.Equals(newOverride.Trim(), "AUTO", StringComparison.OrdinalIgnoreCase)
+                                ? string.Empty
+                                : newOverride;
+                            if (!string.Equals(dim.TextOverride ?? string.Empty, targetOvr, StringComparison.Ordinal))
+                            {
+                                dim.TextOverride = targetOvr;
+                                anyChange = true;
+                            }
+                        }
+                        break;
+
+                    case CadLine line:
+                        if (hasLen && (!string.Equals(editedFieldKey, "Angle", StringComparison.OrdinalIgnoreCase)) &&
+                            Math.Abs(line.Length - batchLen) > 1e-5)
+                        {
+                            line.End = Point2D.Polar(line.Start, batchLen, line.AngleDegrees);
+                            anyChange = true;
+                        }
+                        if (hasAng && (!string.Equals(editedFieldKey, "Length", StringComparison.OrdinalIgnoreCase)) &&
+                            Math.Abs(line.AngleDegrees - batchAng) > 1e-3)
+                        {
+                            line.End = Point2D.Polar(line.Start, line.Length, batchAng);
+                            anyChange = true;
+                        }
+                        break;
+
+                    case CadCircle circle:
+                        double targetCircleR = circle.Radius;
+                        if (string.Equals(editedFieldKey, "Diameter", StringComparison.OrdinalIgnoreCase) && hasDia)
+                            targetCircleR = batchDia * 0.5;
+                        else if (string.Equals(editedFieldKey, "Radius", StringComparison.OrdinalIgnoreCase) && hasRad)
+                            targetCircleR = batchRad;
+                        else if (hasDia && (!hasRad || Math.Abs(batchDia * 0.5 - circle.Radius) > 1e-5))
+                            targetCircleR = batchDia * 0.5;
+                        else if (hasRad)
+                            targetCircleR = batchRad;
+
+                        if (targetCircleR > 1e-7 && Math.Abs(targetCircleR - circle.Radius) > 1e-6)
+                        {
+                            circle.Radius = targetCircleR;
+                            anyChange = true;
+                        }
+                        break;
+
+                    case CadArc arc:
+                        if (hasRad && Math.Abs(arc.Radius - batchRad) > 1e-6) { arc.Radius = batchRad; anyChange = true; }
+                        if (hasSa)
+                        {
+                            double nSa = GeometryMath.NormalizeAngleDegrees(batchSa);
+                            if (Math.Abs(arc.StartAngle - nSa) > 1e-4) { arc.StartAngle = nSa; anyChange = true; }
+                        }
+                        if (hasEa)
+                        {
+                            double nEa = GeometryMath.NormalizeAngleDegrees(batchEa);
+                            if (Math.Abs(arc.EndAngle - nEa) > 1e-4) { arc.EndAngle = nEa; anyChange = true; }
+                        }
+                        break;
+
+                    case CadText txt:
+                        if (typedBatchTxt && !string.Equals(txt.Text, batchTxtContent, StringComparison.Ordinal)) { txt.Text = batchTxtContent; anyChange = true; }
+                        if (hasTxtH && Math.Abs(txt.Height - batchTxtH) > 1e-5) { txt.Height = batchTxtH; anyChange = true; }
+                        if (hasTxtLs && Math.Abs(txt.LetterSpacing - batchTxtLs) > 1e-4) { txt.LetterSpacing = batchTxtLs; anyChange = true; }
+                        if (hasTxtRot && Math.Abs(txt.Rotation - batchTxtRot) > 1e-4) { txt.Rotation = batchTxtRot; anyChange = true; }
+                        break;
+                }
+            }
+
+            ResetTypedTextFlag("DimSuffix");
+            ResetTypedTextFlag("DimTextOverride");
+            ResetTypedTextFlag("BatchTextContent");
+
+            if (!anyChange)
+                return;
+
+            // Ölçü veya yazı varsayılanlarını aktif profile de kaydet
+            if (hasDth) DimensionTool.DefaultTextHeight = dth;
+            if (hasDas) DimensionTool.DefaultArrowSize = das;
+            if (hasDls) DimensionTool.DefaultLinearScale = dls;
+            if (typedSuffix) DimensionTool.DefaultSuffix = newSuffix;
+            if (hasTxtH) TextTool.DefaultHeight = batchTxtH;
+            SaveCurrentStateToActiveProfile();
+
+            var capturedTargets = targets.ToList();
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    string.Format(CultureInfo.InvariantCulture, "Toplu Özellik Düzenle ({0} nesne)", capturedTargets.Count),
+                    () =>
+                    {
+                        for (int i = 0; i < capturedTargets.Count; i++)
+                            CopyEntityStateInPlace(capturedTargets[i], afterList[i]);
+                    },
+                    () =>
+                    {
+                        for (int i = 0; i < capturedTargets.Count; i++)
+                            CopyEntityStateInPlace(capturedTargets[i], beforeList[i]);
+                    }));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+
+            RefreshPropertiesPanel(preserveTypeFilter: true);
+            _renderer.InvalidateSceneCache();
+            SkiaCanvas.InvalidateVisual();
         }
 
         private void ApplyNumericProperties(string editedFieldKey)
         {
             if (_isApplyingInlinePropertyEdit) return;
-            var selected = _document.GetSelectedEntities();
-            if (selected.Count != 1) return;
+            var targets = GetFilteredSelectedEntities();
+            if (targets.Count == 0) return;
 
-            CadEntity orig = selected[0];
+            if (targets.Count > 1 || _panelBoundEntity == null)
+            {
+                ApplyBatchProperties(targets, editedFieldKey);
+                return;
+            }
+
+            CadEntity orig = targets[0];
             if (_panelBoundEntity != orig) return;
 
             CadEntity beforeState = orig.Clone();
@@ -3845,18 +4722,49 @@ namespace NMDRAW.UI
                     break;
 
                 case CadDimension dim:
-                    if (TryGetInputDouble("DimTextHeight", out double dth) && dth > 0.1 &&
-                        TryGetInputDouble("DimArrowSize", out double das) && das > 0.1)
+                    if (TryGetInputDouble("DimTextHeight", out double dth) && dth > 0.1 && Math.Abs(dth - dim.TextHeight) > 1e-4)
                     {
-                        if (Math.Abs(dth - dim.TextHeight) > 1e-4 || Math.Abs(das - dim.ArrowSize) > 1e-4)
+                        dim.TextHeight = dth;
+                        DimensionTool.DefaultTextHeight = dth;
+                        hasChange = true;
+                    }
+                    if (TryGetInputDouble("DimArrowSize", out double das) && das > 0.1 && Math.Abs(das - dim.ArrowSize) > 1e-4)
+                    {
+                        dim.ArrowSize = das;
+                        DimensionTool.DefaultArrowSize = das;
+                        hasChange = true;
+                    }
+                    if (TryGetInputDouble("DimLinearScale", out double dls) && dls > 1e-6 && Math.Abs(dls - dim.LinearScale) > 1e-6)
+                    {
+                        dim.LinearScale = dls;
+                        DimensionTool.DefaultLinearScale = dls;
+                        hasChange = true;
+                    }
+                    if (_propInputs.TryGetValue("DimSuffix", out TextBox tbSuf))
+                    {
+                        string suf = tbSuf.Text ?? string.Empty;
+                        if (!string.Equals(suf, dim.Suffix ?? string.Empty, StringComparison.Ordinal))
                         {
-                            dim.TextHeight = dth;
-                            dim.ArrowSize = das;
-                            DimensionTool.DefaultTextHeight = dth;
-                            DimensionTool.DefaultArrowSize = das;
+                            dim.Suffix = suf;
+                            DimensionTool.DefaultSuffix = suf;
                             hasChange = true;
                         }
+                        ResetTypedTextFlag("DimSuffix");
                     }
+                    if (_propInputs.TryGetValue("DimTextOverride", out TextBox tbOvr))
+                    {
+                        string ovr = tbOvr.Text ?? string.Empty;
+                        if (string.Equals(ovr.Trim(), "AUTO", StringComparison.OrdinalIgnoreCase))
+                            ovr = string.Empty;
+                        if (!string.Equals(ovr, dim.TextOverride ?? string.Empty, StringComparison.Ordinal))
+                        {
+                            dim.TextOverride = ovr;
+                            hasChange = true;
+                        }
+                        ResetTypedTextFlag("DimTextOverride");
+                    }
+                    if (hasChange)
+                        SaveCurrentStateToActiveProfile();
                     break;
             }
 
@@ -3920,7 +4828,7 @@ namespace NMDRAW.UI
                 return;
 
             CommitPendingLiveTextEdit();
-            var selected = _document.GetSelectedEntities();
+            var selected = GetFilteredSelectedEntities();
             if (selected.Count == 0) return;
 
             var oldLayers = selected.Select(s => s.Layer).ToList();
@@ -3936,6 +4844,9 @@ namespace NMDRAW.UI
             {
                 _isApplyingInlinePropertyEdit = false;
             }
+            _renderer.InvalidateSceneCache();
+            SkiaCanvas.InvalidateVisual();
+            CanvasHost.Focus();
         }
 
         private void PropColorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -3945,7 +4856,7 @@ namespace NMDRAW.UI
                 return;
 
             CommitPendingLiveTextEdit();
-            var selected = _document.GetSelectedEntities();
+            var selected = GetFilteredSelectedEntities();
             if (selected.Count == 0) return;
 
             var oldColors = selected.Select(s => s.Color).ToList();
@@ -3961,6 +4872,9 @@ namespace NMDRAW.UI
             {
                 _isApplyingInlinePropertyEdit = false;
             }
+            _renderer.InvalidateSceneCache();
+            SkiaCanvas.InvalidateVisual();
+            CanvasHost.Focus();
         }
 
         private void PropLineTypeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -3970,7 +4884,7 @@ namespace NMDRAW.UI
                 return;
 
             CommitPendingLiveTextEdit();
-            var selected = _document.GetSelectedEntities();
+            var selected = GetFilteredSelectedEntities();
             if (selected.Count == 0) return;
 
             var oldLts = selected.Select(s => s.LineType).ToList();
@@ -3986,31 +4900,60 @@ namespace NMDRAW.UI
             {
                 _isApplyingInlinePropertyEdit = false;
             }
+            _renderer.InvalidateSceneCache();
+            SkiaCanvas.InvalidateVisual();
+            CanvasHost.Focus();
         }
 
         private void PropPolylineClosedCheck_Click(object sender, RoutedEventArgs e)
         {
             if (_suppressPropertyEvents) return;
-            var selected = _document.GetSelectedEntities();
-            if (selected.Count == 1 && selected[0] is CadPolyline poly)
+            var polys = GetFilteredSelectedEntities().OfType<CadPolyline>().ToList();
+            if (polys.Count > 0)
             {
                 bool targetClosed = PropPolylineClosedCheck.IsChecked == true;
-                bool oldClosed = poly.IsClosed;
-                if (targetClosed == oldClosed) return;
+                PropPolylineClosedCheck.IsThreeState = false;
+                PropPolylineClosedCheck.IsChecked = targetClosed;
+
+                var oldStates = polys.Select(p => p.IsClosed).ToList();
+                if (polys.All(p => p.IsClosed == targetClosed))
+                    return;
 
                 _isApplyingInlinePropertyEdit = true;
                 try
                 {
                     _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
                         "Polyline Kapat/Aç",
-                        () => poly.IsClosed = targetClosed,
-                        () => poly.IsClosed = oldClosed));
+                        () =>
+                        {
+                            for (int i = 0; i < polys.Count; i++)
+                            {
+                                polys[i].IsClosed = targetClosed;
+                                polys[i].InvalidateCache();
+                            }
+                        },
+                        () =>
+                        {
+                            for (int i = 0; i < polys.Count; i++)
+                            {
+                                polys[i].IsClosed = oldStates[i];
+                                polys[i].InvalidateCache();
+                            }
+                        }));
                 }
                 finally
                 {
                     _isApplyingInlinePropertyEdit = false;
                 }
-                SyncPropertyControlsFromEntity(poly);
+
+                if (_panelBoundEntity is CadPolyline singlePoly)
+                    SyncPropertyControlsFromEntity(singlePoly);
+                else
+                    RefreshPropertiesPanel(preserveTypeFilter: true);
+
+                _renderer.InvalidateSceneCache();
+                SkiaCanvas.InvalidateVisual();
+                CanvasHost.Focus();
             }
         }
 

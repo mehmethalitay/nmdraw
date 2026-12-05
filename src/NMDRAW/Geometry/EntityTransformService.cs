@@ -464,7 +464,7 @@ namespace NMDRAW.Geometry
                             parts.Add(new CadLine(dimLineB, bB - n * hw) { Layer = dim.Layer, Color = dim.Color });
                         }
                     }
-                    parts.Add(new CadText(textPos, dim.MeasuredLength.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), dim.TextHeight, dim.IsVertical ? 90.0 : 0.0)
+                    parts.Add(new CadText(textPos, dim.FormatDisplayText(), dim.TextHeight, dim.IsVertical ? 90.0 : 0.0)
                     {
                         Layer = dim.Layer,
                         Color = dim.Color
