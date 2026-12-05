@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Version = "",
     [string]$Notes = "NMDRAW otomatik guncelleme paketi",
     [switch]$BumpPatch
