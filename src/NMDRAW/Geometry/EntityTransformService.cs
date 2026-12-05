@@ -49,6 +49,10 @@ namespace NMDRAW.Geometry
                     dim.SecondPoint += delta;
                     dim.DimensionLinePoint += delta;
                     break;
+
+                case CadRasterImage img:
+                    img.Position += delta;
+                    break;
             }
         }
 
@@ -113,6 +117,11 @@ namespace NMDRAW.Geometry
                     double normRot = GeometryMath.NormalizeAngleDegrees(angleDegreesCCW);
                     if ((normRot >= 45.0 && normRot < 135.0) || (normRot >= 225.0 && normRot < 315.0))
                         dim.IsVertical = !dim.IsVertical;
+                    break;
+
+                case CadRasterImage img:
+                    img.Position = Rot(img.Position);
+                    img.RotationDegrees = GeometryMath.NormalizeAngleDegrees(img.RotationDegrees + angleDegreesCCW);
                     break;
             }
         }
@@ -181,6 +190,18 @@ namespace NMDRAW.Geometry
                     dim.SecondPoint = Refl(dim.SecondPoint);
                     dim.DimensionLinePoint = Refl(dim.DimensionLinePoint);
                     break;
+
+                case CadRasterImage img:
+                {
+                    img.GetWorldCorners(out _, out Point2D br, out _, out _);
+                    Point2D reflBR = Refl(br);
+                    Point2D reflBL = Refl(img.Position);
+                    // Yansımada yatay aynalama bayrağını çevir ve yeni sol-alt ekseni koru
+                    img.Position = reflBR;
+                    img.RotationDegrees = GeometryMath.NormalizeAngleDegrees(reflBR.AngleToDegrees(reflBL));
+                    img.FlipHorizontal = !img.FlipHorizontal;
+                    break;
+                }
             }
         }
 
@@ -363,6 +384,15 @@ namespace NMDRAW.Geometry
                     return cd;
                 }
 
+                case CadRasterImage img:
+                {
+                    var ci = (CadRasterImage)img.Clone();
+                    ci.Position = SclXY(img.Position);
+                    ci.WidthMm = Math.Max(0.1, img.WidthMm * scaleX);
+                    ci.HeightMm = Math.Max(0.1, img.HeightMm * scaleY);
+                    return ci;
+                }
+
                 default:
                     return ScaleClone(source, basePoint, scaleX);
             }
@@ -411,6 +441,12 @@ namespace NMDRAW.Geometry
                     dim.FirstPoint = Scl(dim.FirstPoint);
                     dim.SecondPoint = Scl(dim.SecondPoint);
                     dim.DimensionLinePoint = Scl(dim.DimensionLinePoint);
+                    break;
+
+                case CadRasterImage img:
+                    img.Position = Scl(img.Position);
+                    img.WidthMm = Math.Max(0.1, img.WidthMm * scaleFactor);
+                    img.HeightMm = Math.Max(0.1, img.HeightMm * scaleFactor);
                     break;
             }
         }

@@ -23,7 +23,9 @@ namespace NMDRAW.Rendering
         TextPosition,
         DimFirst,
         DimSecond,
-        DimLine
+        DimLine,
+        ImageCenter,
+        ImageCornerResize
     }
 
     public struct GripHandle
@@ -132,6 +134,15 @@ namespace NMDRAW.Rendering
                         grips.Add(new GripHandle { Entity = dim, Kind = GripKind.DimSecond, WorldPosition = dim.SecondPoint });
                         grips.Add(new GripHandle { Entity = dim, Kind = GripKind.DimLine, WorldPosition = dim.DimensionLinePoint });
                         break;
+
+                    case CadRasterImage img:
+                        img.GetWorldCorners(out Point2D bl, out Point2D br, out Point2D tr, out Point2D tl);
+                        grips.Add(new GripHandle { Entity = img, Kind = GripKind.ImageCenter, WorldPosition = img.Center });
+                        grips.Add(new GripHandle { Entity = img, Kind = GripKind.ImageCornerResize, Index = 0, WorldPosition = bl });
+                        grips.Add(new GripHandle { Entity = img, Kind = GripKind.ImageCornerResize, Index = 1, WorldPosition = br });
+                        grips.Add(new GripHandle { Entity = img, Kind = GripKind.ImageCornerResize, Index = 2, WorldPosition = tr });
+                        grips.Add(new GripHandle { Entity = img, Kind = GripKind.ImageCornerResize, Index = 3, WorldPosition = tl });
+                        break;
                 }
             }
 
@@ -189,6 +200,7 @@ namespace NMDRAW.Rendering
                 case GripKind.CircleCenter:
                 case GripKind.ArcCenter:
                 case GripKind.TextPosition:
+                case GripKind.ImageCenter:
                     EntityTransformService.TranslateInPlace(clone, delta.X, delta.Y);
                     break;
 
@@ -298,6 +310,21 @@ namespace NMDRAW.Rendering
 
                 case GripKind.DimLine:
                     if (clone is CadDimension dl) dl.DimensionLinePoint = newWorldPos;
+                    break;
+
+                case GripKind.ImageCornerResize:
+                    if (clone is CadRasterImage imgClone && grip.Entity is CadRasterImage origImg)
+                    {
+                        origImg.GetWorldCorners(out Point2D bl, out Point2D br, out Point2D tr, out Point2D tl);
+                        Point2D anchor = grip.Index == 0 ? tr
+                            : grip.Index == 1 ? tl
+                            : grip.Index == 2 ? bl
+                            : br;
+                        double oldDiag = Math.Max(1e-6, anchor.DistanceTo(grip.WorldPosition));
+                        double newDiag = Math.Max(0.2, anchor.DistanceTo(newWorldPos));
+                        double factor = newDiag / oldDiag;
+                        EntityTransformService.ScaleInPlace(imgClone, anchor, factor);
+                    }
                     break;
             }
 

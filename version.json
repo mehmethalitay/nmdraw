@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.5",
-    "publishedAt":  "2026-12-05T23:09:03+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.5/NMDRAW-Release.zip",
-    "sha256":  "715bba52d6230348eb5f9eb2a68b9cbc473df38078941357f1a85a32e4ff9844",
-    "notes":  "NMDRAW 2D - Mikro-zoom yay ve polyline kose kenetlenmesi duzeltildi, 0.00005 mm hassasiyetli topolojik Kontur Kontrol motoru (0.001 mm araliklar, T-kavsagi ve kesisim tespiti, canli guncelleme) ve Pedit Join 0.0001 mm tolerans korumasi eklendi."
+    "version":  "1.8.6",
+    "publishedAt":  "2026-12-06T01:43:20+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.6/NMDRAW-Release.zip",
+    "sha256":  "549e005537edc3bff6f7a5c5ae053fa80e4a4be2752e60549ef8431396702e61",
+    "notes":  "NMDRAW 2D - DWG, SVG ve vektorel PDF ice/disa aktarma, PNG/JPG altlik gorsel uzerinden cizim, akilli Gorsel-\u003eDXF vektorlestirme (cember/yay/dogru uydurma) ve AutoCAD + gorsel Ctrl+V pano yapistirma destegi eklendi."
 }

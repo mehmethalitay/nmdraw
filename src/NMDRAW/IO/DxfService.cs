@@ -253,6 +253,34 @@ namespace NMDRAW.IO
                     return dxfDim;
                 }
 
+                case CadRasterImage rasterImg:
+                {
+                    string imgPath = rasterImg.Resource?.EnsurePersistentPngFile();
+                    if (string.IsNullOrWhiteSpace(imgPath) || !File.Exists(imgPath))
+                        return null;
+
+                    int pxW = Math.Max(1, rasterImg.Resource.PixelWidth);
+                    int pxH = Math.Max(1, rasterImg.Resource.PixelHeight);
+                    var imgDef = new netDxf.Objects.ImageDefinition(
+                        "IMG_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                        imgPath,
+                        pxW,
+                        10.0,
+                        pxH,
+                        10.0,
+                        ImageResolutionUnits.Centimeters);
+
+                    var dxfImg = new Image(
+                        imgDef,
+                        new Vector2(rasterImg.Position.X, rasterImg.Position.Y),
+                        rasterImg.WidthMm,
+                        rasterImg.HeightMm)
+                    {
+                        Rotation = rasterImg.RotationDegrees
+                    };
+                    return dxfImg;
+                }
+
                 default:
                     return null;
             }

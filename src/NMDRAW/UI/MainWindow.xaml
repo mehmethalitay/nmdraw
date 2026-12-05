@@ -303,7 +303,7 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnContourCheck" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Açık Kontur Uçlarını Kırmızı Dairelerle İşaretle (0.01 mm) — Komut: KONTUR" Click="BtnContourCheck_Click">
+                                <Button x:Name="BtnContourCheck" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Açık Kontur Uçlarını (0.001 mm Aralıklar Dahil) ve Kesişimleri İşaretle — Komut: KONTUR" Click="BtnContourCheck_Click">
                                     <StackPanel>
                                         <TextBlock Text="◎" FontSize="17" Foreground="#FBBF24" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Kontur" FontSize="10.5" Foreground="#FBBF24" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -356,6 +356,25 @@
                                 </Button>
                             </StackPanel>
                             <TextBlock Grid.Row="1" Text="DİZİLİM" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                        </Grid>
+
+                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
+
+                        <!-- GRUP 5: GÖRSEL İÇE AKTAR & DXF VEKTÖRE DÖNÜŞTÜR -->
+                        <Grid Margin="2,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnConvertImage" Style="{StaticResource RibbonLargeButtonStyle}" Width="66" ToolTip="PNG/JPG Görsel İçe Aktar (Altlık Olarak Çiz veya Otomatik DXF Vektör Kontura Dönüştür) — Komut: IMG2DXF" Click="BtnConvertImage_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="🖼⚡" FontSize="15" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Görsel→DXF" FontSize="10" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Text="GÖRSEL &amp; VEKTÖR" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                     </StackPanel>
@@ -490,10 +509,12 @@
                         VerticalAlignment="Top"
                         Height="28"
                         Margin="0,0,8,0">
-                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="📄 Yeni" ToolTip="Yeni Çizim Sekmesi Aç (Ctrl+N / Ctrl+T)" Click="BtnNew_Click"/>
-                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="📂 Aç" ToolTip="DXF Dosyası Aç (Ctrl+O)" Click="BtnOpen_Click"/>
-                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="💾 Kaydet" Foreground="#4ADE80" ToolTip="Hızlı Kaydet: Ctrl+S" Click="BtnSave_Click"/>
-                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="💾 Farklı Kaydet" ToolTip="Farklı Kaydet: Ctrl+Shift+S" Click="BtnSaveAs_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="6,1" Content="📄 Yeni" ToolTip="Yeni Çizim Sekmesi Aç (Ctrl+N / Ctrl+T)" Click="BtnNew_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="6,1" Content="📂 Aç" ToolTip="DXF, DWG veya SVG Dosyası Aç (Ctrl+O)" Click="BtnOpen_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="6,1" Content="📥 İçe Aktar" Foreground="#38BDF8" ToolTip="Mevcut Çizime DWG, DXF, SVG veya PNG/JPG Görsel (Altlık / Vektör Dönüşümlü) İçe Aktar (Ctrl+I)" Click="BtnImport_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="6,1" Content="📤 Dışa Aktar" Foreground="#FACC15" ToolTip="DWG, DXF, Vektörel SVG, Vektörel PDF veya 4K PNG Olarak Dışa Aktar (Ctrl+E)" Click="BtnExport_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="6,1" Content="💾 Kaydet" Foreground="#4ADE80" ToolTip="Hızlı Kaydet: Ctrl+S" Click="BtnSave_Click"/>
+                <Button Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="6,1" Content="💾 Farklı Kaydet" ToolTip="Farklı Kaydet (.dxf / .dwg / .svg / .pdf): Ctrl+Shift+S" Click="BtnSaveAs_Click"/>
                 <Rectangle Width="1" Fill="#33363F" Margin="4,4"/>
                 <Button x:Name="BtnUndo" Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="↶ Geri" ToolTip="Geri Al (Ctrl+Z)" Click="BtnUndo_Click"/>
                 <Button x:Name="BtnRedo" Style="{StaticResource CadToolButtonStyle}" MinHeight="22" Height="22" Padding="7,1" Content="↷ İleri" ToolTip="İleri Al (Ctrl+Y)" Click="BtnRedo_Click"/>

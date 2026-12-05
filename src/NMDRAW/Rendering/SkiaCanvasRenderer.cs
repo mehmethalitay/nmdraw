@@ -38,6 +38,12 @@ namespace NMDRAW.Rendering
         [ThreadStatic]
         private static SKPaint _threadDimMaskPaint;
 
+        [ThreadStatic]
+        private static SKPaint _threadImagePaint;
+
+        [ThreadStatic]
+        private static SKPaint _threadImageBorderPaint;
+
         private readonly SKPaint _minorGridPaint = new SKPaint
         {
             Color = new SKColor(0x1D, 0x1F, 0x24),
@@ -534,9 +540,40 @@ namespace NMDRAW.Rendering
             bool denseScene = drawList.Count > 15000;
             _entityPaint.IsAntialias = !denseScene;
 
+            // 1. Aşama: Altlık referans görselleri (CadRasterImage) tüm vektör çizgilerin altına çiz
+            //    böylece görselin üzerinden çizilen çizgiler her zaman net ve üstte görünür!
+            for (int i = 0; i < drawList.Count; i++)
+            {
+                if (!(drawList[i] is CadRasterImage bgImg))
+                    continue;
+                if (!document.IsLayerVisible(bgImg.Layer))
+                    continue;
+
+                BoundingBox2D ib = bgImg.GetBounds();
+                if (ib.IsEmpty || !viewWorldBox.Intersects(ib))
+                    continue;
+
+                DrawRasterImageEntity(canvas, camera, bgImg, isGhostPreview: false);
+                if (bgImg.IsSelected)
+                {
+                    bgImg.GetWorldCorners(out Point2D bl, out Point2D br, out Point2D tr, out Point2D tl);
+                    DrawClippedWorldSegment(canvas, camera, bl, br, _selectionGlowPaint);
+                    DrawClippedWorldSegment(canvas, camera, br, tr, _selectionGlowPaint);
+                    DrawClippedWorldSegment(canvas, camera, tr, tl, _selectionGlowPaint);
+                    DrawClippedWorldSegment(canvas, camera, tl, bl, _selectionGlowPaint);
+                    DrawClippedWorldSegment(canvas, camera, bl, br, _selectionCorePaint);
+                    DrawClippedWorldSegment(canvas, camera, br, tr, _selectionCorePaint);
+                    DrawClippedWorldSegment(canvas, camera, tr, tl, _selectionCorePaint);
+                    DrawClippedWorldSegment(canvas, camera, tl, bl, _selectionCorePaint);
+                }
+            }
+
+            // 2. Aşama: Tüm CAD vektör nesneleri
             for (int i = 0; i < drawList.Count; i++)
             {
                 var entity = drawList[i];
+                if (entity is CadRasterImage)
+                    continue;
                 if (!document.IsLayerVisible(entity.Layer))
                     continue;
 
@@ -650,6 +687,17 @@ namespace NMDRAW.Rendering
                 case CadDimension dim:
                 {
                     DrawDimensionEntity(canvas, camera, dim, paint);
+                    break;
+                }
+
+                case CadRasterImage img:
+                {
+                    DrawRasterImageEntity(canvas, camera, img, isGhostPreview: true);
+                    img.GetWorldCorners(out Point2D bl, out Point2D br, out Point2D tr, out Point2D tl);
+                    DrawClippedWorldSegment(canvas, camera, bl, br, paint);
+                    DrawClippedWorldSegment(canvas, camera, br, tr, paint);
+                    DrawClippedWorldSegment(canvas, camera, tr, tl, paint);
+                    DrawClippedWorldSegment(canvas, camera, tl, bl, paint);
                     break;
                 }
             }
@@ -1239,6 +1287,79 @@ namespace NMDRAW.Rendering
             }
 
             canvas.Restore();
+        }
+
+        public static void DrawRasterImageEntity(SKCanvas canvas, ViewportCamera camera, CadRasterImage img, bool isGhostPreview)
+        {
+            if (img?.Resource == null)
+                return;
+
+            SKBitmap bmp = img.Resource.GetBitmap();
+            if (bmp == null || bmp.Width <= 0 || bmp.Height <= 0)
+                return;
+
+            double wPx = img.WidthMm * camera.ZoomScale;
+            double hPx = img.HeightMm * camera.ZoomScale;
+            if (wPx < 1.0 && hPx < 1.0)
+                return;
+
+            if (_threadImagePaint == null)
+                _threadImagePaint = new SKPaint { FilterQuality = SKFilterQuality.Medium, IsAntialias = true };
+            if (_threadImageBorderPaint == null)
+                _threadImageBorderPaint = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 1f, Color = new SKColor(0x6B, 0x72, 0x80, 0x88), IsAntialias = true };
+
+            byte alpha = (byte)Math.Max(12, Math.Min(255, (int)Math.Round(img.Opacity * (isGhostPreview ? 140.0 : 255.0))));
+            _threadImagePaint.Color = new SKColor(255, 255, 255, alpha);
+            _threadImagePaint.FilterQuality = (wPx > bmp.Width * 4.0) ? SKFilterQuality.Low : SKFilterQuality.Medium;
+
+            camera.WorldToScreenDouble(img.Position.X, img.Position.Y, out double blX, out double blY);
+
+            if (wPx <= 16384.0 && hPx <= 16384.0)
+            {
+                canvas.Save();
+                canvas.Translate((float)blX, (float)blY);
+                if (Math.Abs(img.RotationDegrees) > 1e-4)
+                    canvas.RotateDegrees((float)(-img.RotationDegrees));
+                if (img.FlipHorizontal)
+                {
+                    canvas.Translate((float)wPx, 0f);
+                    canvas.Scale(-1f, 1f);
+                }
+
+                var dstRect = new SKRect(0f, -(float)hPx, (float)wPx, 0f);
+                canvas.DrawBitmap(bmp, dstRect, _threadImagePaint);
+                canvas.Restore();
+            }
+            else if (Math.Abs(img.RotationDegrees) <= 1e-4 && !img.FlipHorizontal)
+            {
+                // Ekstrem yakınlaştırmada yalnızca görünür alt piksel penceresini kırparak float32 taşmasını önle
+                double topY = blY - hPx;
+                double visL = Math.Max(0.0, blX);
+                double visR = Math.Min(camera.ViewportWidth, blX + wPx);
+                double visT = Math.Max(0.0, topY);
+                double visB = Math.Min(camera.ViewportHeight, blY);
+
+                if (visR > visL && visB > visT)
+                {
+                    float u0 = (float)(((visL - blX) / wPx) * bmp.Width);
+                    float u1 = (float)(((visR - blX) / wPx) * bmp.Width);
+                    float v0 = (float)(((visT - topY) / hPx) * bmp.Height);
+                    float v1 = (float)(((visB - topY) / hPx) * bmp.Height);
+
+                    var srcRect = new SKRect(u0, v0, u1, v1);
+                    var dstRect = new SKRect((float)visL, (float)visT, (float)visR, (float)visB);
+                    canvas.DrawBitmap(bmp, srcRect, dstRect, _threadImagePaint);
+                }
+            }
+
+            if (!isGhostPreview && !img.IsSelected)
+            {
+                img.GetWorldCorners(out Point2D c0, out Point2D c1, out Point2D c2, out Point2D c3);
+                DrawClippedWorldSegment(canvas, camera, c0, c1, _threadImageBorderPaint);
+                DrawClippedWorldSegment(canvas, camera, c1, c2, _threadImageBorderPaint);
+                DrawClippedWorldSegment(canvas, camera, c2, c3, _threadImageBorderPaint);
+                DrawClippedWorldSegment(canvas, camera, c3, c0, _threadImageBorderPaint);
+            }
         }
 
         /// <summary>

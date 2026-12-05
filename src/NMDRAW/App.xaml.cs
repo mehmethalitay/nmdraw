@@ -16,6 +16,23 @@ namespace NMDRAW
         public static List<string> StartupDxfPaths { get; } = new List<string>();
         private static SingleInstanceCoordinator _singleInstance;
 
+        static App()
+        {
+            AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+            {
+                try
+                {
+                    var asmName = new System.Reflection.AssemblyName(args.Name);
+                    string baseDir = Path.GetDirectoryName(typeof(App).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
+                    string candidate = Path.Combine(baseDir, asmName.Name + ".dll");
+                    if (File.Exists(candidate))
+                        return System.Reflection.Assembly.LoadFrom(candidate);
+                }
+                catch { }
+                return null;
+            };
+        }
+
         protected override async void OnStartup(StartupEventArgs e)
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -26,7 +43,9 @@ namespace NMDRAW
             {
                 string arg = rawArgs[i];
                 if (!string.IsNullOrWhiteSpace(arg) &&
-                    arg.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) &&
+                    (arg.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) ||
+                     arg.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ||
+                     arg.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) &&
                     File.Exists(arg))
                 {
                     StartupDxfPaths.Add(Path.GetFullPath(arg));

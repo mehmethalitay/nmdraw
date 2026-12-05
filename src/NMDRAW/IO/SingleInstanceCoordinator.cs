@@ -80,7 +80,9 @@ namespace NMDRAW.IO
                             {
                                 string raw = args[i];
                                 if (!string.IsNullOrWhiteSpace(raw) &&
-                                    raw.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) &&
+                                    (raw.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) ||
+                                     raw.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ||
+                                     raw.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) &&
                                     File.Exists(raw))
                                 {
                                     writer.WriteLine(Path.GetFullPath(raw));
@@ -138,7 +140,10 @@ namespace NMDRAW.IO
                                     if (string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, ActivateToken, StringComparison.Ordinal))
                                         continue;
 
-                                    if (trimmed.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) && File.Exists(trimmed))
+                                    if ((trimmed.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) ||
+                                         trimmed.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ||
+                                         trimmed.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) &&
+                                        File.Exists(trimmed))
                                         paths.Add(trimmed);
                                 }
                             }

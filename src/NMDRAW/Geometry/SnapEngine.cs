@@ -250,7 +250,7 @@ namespace NMDRAW.Geometry
                 if (!entity.GetBounds().Intersects(searchBox))
                     continue;
 
-                if (checkIntersections && !(entity is CadText))
+                if (checkIntersections && !(entity is CadText) && !(entity is CadRasterImage))
                 {
                     if (entity.DistanceTo(cursorWorld, out _) <= maxWorldDist * 2.2)
                     {
@@ -334,6 +334,17 @@ namespace NMDRAW.Geometry
                             checkPerp,
                             checkNearest,
                             Consider);
+                        break;
+
+                    case CadRasterImage img:
+                        img.GetWorldCorners(out Point2D ibl, out Point2D ibr, out Point2D itr, out Point2D itl);
+                        Consider(ibl, SnapMode.Endpoint, cursorWorld.DistanceTo(ibl), 0.85);
+                        Consider(ibr, SnapMode.Endpoint, cursorWorld.DistanceTo(ibr), 0.85);
+                        Consider(itr, SnapMode.Endpoint, cursorWorld.DistanceTo(itr), 0.85);
+                        Consider(itl, SnapMode.Endpoint, cursorWorld.DistanceTo(itl), 0.85);
+                        Consider(img.Position, SnapMode.Insertion, cursorWorld.DistanceTo(img.Position), 0.88);
+                        if (checkGCen)
+                            Consider(img.Center, SnapMode.GeometricCenter, cursorWorld.DistanceTo(img.Center), 0.95);
                         break;
                 }
             }

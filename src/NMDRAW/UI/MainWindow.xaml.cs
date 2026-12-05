@@ -41,6 +41,9 @@ namespace NMDRAW.UI
         private readonly SnapEngine _snapEngine = new SnapEngine();
         private readonly SkiaCanvasRenderer _renderer = new SkiaCanvasRenderer();
         private readonly DxfService _dxfService = new DxfService();
+        private readonly DwgService _dwgService = new DwgService();
+        private readonly SvgPdfService _svgPdfService = new SvgPdfService();
+        private readonly ExternalClipboardService _externalClipboardService = new ExternalClipboardService();
         private readonly CanvasScreenshotService _screenshotService = new CanvasScreenshotService();
         private readonly AppUpdateService _updateService = new AppUpdateService();
         private readonly UserProfileService _profileService = new UserProfileService();
@@ -1448,7 +1451,24 @@ namespace NMDRAW.UI
                     break;
 
                 case "PASTE":
-                    ActivateTool(new PasteTool());
+                case "PASTECLIP":
+                    HandleSmartPaste();
+                    break;
+
+                case "IMPORT":
+                case "ICEAKTAR":
+                    OpenImportDialog();
+                    break;
+
+                case "EXPORT":
+                case "DISAAKTAR":
+                    OpenExportDialog();
+                    break;
+
+                case "IMG2DXF":
+                case "CONVERT":
+                case "VEKTOR":
+                    ConvertSelectedOrPickedImageToVectors();
                     break;
 
                 case "RO":
@@ -1887,6 +1907,8 @@ namespace NMDRAW.UI
                 if (e.Key == Key.S) { SaveQuickOrAs(forceSaveAs: shift); e.Handled = true; return; }
                 if (e.Key == Key.P) { CaptureAutoFitScreenshotDialog(); e.Handled = true; return; }
                 if (e.Key == Key.O) { OpenDxfDialog(); e.Handled = true; return; }
+                if (e.Key == Key.I) { OpenImportDialog(); e.Handled = true; return; }
+                if (e.Key == Key.E) { OpenExportDialog(); e.Handled = true; return; }
                 if (e.Key == Key.N || e.Key == Key.T) { NewDrawing(); e.Handled = true; return; }
                 if (e.Key == Key.W) { CloseWorkspaceTab(_activeTab); e.Handled = true; return; }
                 if (e.Key == Key.Tab) { CycleWorkspaceTab(shift ? -1 : +1); e.Handled = true; return; }
@@ -1914,7 +1936,7 @@ namespace NMDRAW.UI
                     if (shift)
                         PasteToOriginalCoordinates();
                     else
-                        ExecuteCommandByAlias("PASTE");
+                        HandleSmartPaste();
                     e.Handled = true;
                     return;
                 }
@@ -2372,6 +2394,9 @@ namespace NMDRAW.UI
         private void BtnZoomSelection_Click(object sender, RoutedEventArgs e) => ZoomToSelection();
         private void BtnNew_Click(object sender, RoutedEventArgs e) => NewDrawing();
         private void BtnOpen_Click(object sender, RoutedEventArgs e) => OpenDxfDialog();
+        private void BtnImport_Click(object sender, RoutedEventArgs e) => OpenImportDialog();
+        private void BtnExport_Click(object sender, RoutedEventArgs e) => OpenExportDialog();
+        private void BtnConvertImage_Click(object sender, RoutedEventArgs e) => ConvertSelectedOrPickedImageToVectors();
         private void BtnSave_Click(object sender, RoutedEventArgs e) => SaveQuickOrAs(forceSaveAs: false);
         private void BtnSaveAs_Click(object sender, RoutedEventArgs e) => SaveQuickOrAs(forceSaveAs: true);
         private void BtnHelp_Click(object sender, RoutedEventArgs e) => ShowShortcutHelp();
@@ -2913,8 +2938,8 @@ namespace NMDRAW.UI
         {
             var dlg = new OpenFileDialog
             {
-                Title = "DXF Dosyası Aç (Çoklu Seçim Desteklenir)",
-                Filter = "AutoCAD DXF Dosyası (*.dxf)|*.dxf|Tüm Dosyalar (*.*)|*.*",
+                Title = "CAD Çizim Dosyası Aç (DXF, DWG, SVG)",
+                Filter = "Desteklenen Çizim Dosyaları (*.dxf;*.dwg;*.svg)|*.dxf;*.dwg;*.svg|AutoCAD DXF (*.dxf)|*.dxf|AutoCAD DWG (*.dwg)|*.dwg|Vektörel SVG (*.svg)|*.svg|Görsel Dosyaları (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|Tüm Dosyalar (*.*)|*.*",
                 DefaultExt = ".dxf",
                 Multiselect = true
             };
@@ -2928,12 +2953,31 @@ namespace NMDRAW.UI
             }
         }
 
+        private static bool IsSupportedDropOrOpenFile(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            string ext = (Path.GetExtension(path) ?? string.Empty).ToLowerInvariant();
+            return ext == ".dxf" || ext == ".dwg" || ext == ".svg" ||
+                   ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp";
+        }
+
+        private static bool IsRasterImageExtension(string ext)
+        {
+            return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".webp";
+        }
+
         public bool OpenDxfFileIntoWorkspace(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
                 return false;
 
             string fullPath = Path.GetFullPath(filePath);
+            string ext = (Path.GetExtension(fullPath) ?? string.Empty).ToLowerInvariant();
+
+            if (IsRasterImageExtension(ext))
+            {
+                return ImportImageFileInteractive(fullPath, placeWithCursor: false, defaultVectorize: true);
+            }
 
             // Zaten açık bir sekmede bu dosya varsa doğrudan o sekmeye geç!
             var alreadyOpen = _tabs.FirstOrDefault(t =>
@@ -2957,6 +3001,30 @@ namespace NMDRAW.UI
 
             try
             {
+                if (ext == ".dwg")
+                {
+                    int cnt = _dwgService.LoadIntoDocument(fullPath, _document);
+                    PopulateRibbonAndPropertySelectors();
+                    ActivateTool(_selectionTool);
+                    ZoomExtents();
+                    RebuildWorkspaceTabStrip();
+                    UpdateWindowTitle();
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "DWG yüklendi ({0}): {1} nesne.", Path.GetFileName(fullPath), cnt));
+                    return true;
+                }
+
+                if (ext == ".svg")
+                {
+                    int cnt = _svgPdfService.LoadSvgIntoDocument(fullPath, _document);
+                    PopulateRibbonAndPropertySelectors();
+                    ActivateTool(_selectionTool);
+                    ZoomExtents();
+                    RebuildWorkspaceTabStrip();
+                    UpdateWindowTitle();
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "SVG yüklendi ({0}): {1} nesne.", Path.GetFileName(fullPath), cnt));
+                    return true;
+                }
+
                 var report = _dxfService.LoadWithReport(fullPath, _document);
                 PopulateRibbonAndPropertySelectors();
                 ActivateTool(_selectionTool);
@@ -2968,9 +3036,343 @@ namespace NMDRAW.UI
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "DXF okuma hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, "Dosya okuma hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
                 return false;
             }
+        }
+
+        private void OpenImportDialog()
+        {
+            CommitPendingLiveTextEdit();
+            var dlg = new OpenFileDialog
+            {
+                Title = "Mevcut Çizime İçe Aktar (DWG, DXF, SVG, PNG, JPG)",
+                Filter = "Tüm Desteklenen Formatlar (*.dwg;*.dxf;*.svg;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.dwg;*.dxf;*.svg;*.png;*.jpg;*.jpeg;*.bmp;*.webp|Görsel Dosyaları — Altlık veya DXF Convert (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|AutoCAD DWG (*.dwg)|*.dwg|AutoCAD DXF (*.dxf)|*.dxf|Vektörel SVG (*.svg)|*.svg",
+                Multiselect = false
+            };
+
+            if (dlg.ShowDialog(this) != true)
+                return;
+
+            string fullPath = dlg.FileName;
+            string ext = (Path.GetExtension(fullPath) ?? string.Empty).ToLowerInvariant();
+
+            if (IsRasterImageExtension(ext))
+            {
+                ImportImageFileInteractive(fullPath, placeWithCursor: _document.Entities.Count > 0, defaultVectorize: true);
+                return;
+            }
+
+            try
+            {
+                List<CadEntity> imported = null;
+                if (ext == ".dwg")
+                {
+                    imported = _dwgService.ReadEntitiesFromDwg(fullPath, _document);
+                }
+                else if (ext == ".dxf")
+                {
+                    var tmpDoc = new CadDocument();
+                    _dxfService.LoadWithReport(fullPath, tmpDoc);
+                    foreach (var l in tmpDoc.Layers)
+                        _document.AddOrGetLayer(l.Name, l.Color);
+                    imported = tmpDoc.Entities.ToList();
+                }
+                else if (ext == ".svg")
+                {
+                    imported = _svgPdfService.LoadSvgEntities(fullPath);
+                }
+
+                if (imported == null || imported.Count == 0)
+                {
+                    CommandLine.AppendLog("İçe aktarılacak desteklenen 2D nesne bulunamadı.");
+                    return;
+                }
+
+                PopulateRibbonAndPropertySelectors();
+                if (_document.Entities.Count == 0)
+                {
+                    _document.AddEntitiesWithUndo(imported, "İçe Aktar (" + Path.GetFileName(fullPath) + ")", applyActiveLayerColor: false);
+                    ZoomExtents();
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "{0} nesne içe aktarıldı ({1}).", imported.Count, Path.GetFileName(fullPath)));
+                }
+                else
+                {
+                    CadClipboard.StageExternalItemsForPaste(imported);
+                    ActivateTool(new PasteTool());
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "{0} nesne hazır ({1}) — Yerleşim noktasını tıklayın.", imported.Count, Path.GetFileName(fullPath)));
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "İçe aktarma hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private bool ImportImageFileInteractive(string imagePath, bool placeWithCursor, bool defaultVectorize)
+        {
+            try
+            {
+                var resource = SharedImageResource.FromFile(imagePath);
+                var dlg = new ImageImportDialog(resource, defaultVectorizeMode: defaultVectorize, initialWidthMm: 200.0)
+                {
+                    Owner = this
+                };
+
+                if (dlg.ShowDialog() != true)
+                    return false;
+
+                if (dlg.WasSavedDirectlyToDxf && !string.IsNullOrWhiteSpace(dlg.DirectSavedDxfPath))
+                {
+                    CommandLine.AppendLog("Görsel doğrudan DXF olarak kaydedildi: " + Path.GetFileName(dlg.DirectSavedDxfPath));
+                }
+
+                if (dlg.ProducedEntities.Count == 0)
+                    return false;
+
+                if (!placeWithCursor || _document.Entities.Count == 0)
+                {
+                    _document.ClearSelection();
+                    foreach (var ent in dlg.ProducedEntities) ent.IsSelected = true;
+                    _document.AddEntitiesWithUndo(dlg.ProducedEntities, "Görsel İçe Aktar", applyActiveLayerColor: false);
+                    _document.NotifySelectionChanged();
+                    ZoomExtents();
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "Görsel aktarıldı: {0} nesne eklendi.", dlg.ProducedEntities.Count));
+                }
+                else
+                {
+                    CadClipboard.StageExternalItemsForPaste(dlg.ProducedEntities);
+                    ActivateTool(new PasteTool());
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "Görsel hazır ({0} nesne) — Yerleştirmek için tıklayın.", dlg.ProducedEntities.Count));
+                }
+
+                CanvasHost.Focus();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Görsel okuma/vektörleştirme hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+        }
+
+        private void ConvertSelectedOrPickedImageToVectors()
+        {
+            CommitPendingLiveTextEdit();
+            var selectedImg = _document.GetSelectedEntities().OfType<CadRasterImage>().FirstOrDefault();
+            if (selectedImg != null && selectedImg.Resource != null)
+            {
+                var dlg = new ImageImportDialog(selectedImg.Resource, defaultVectorizeMode: true, initialWidthMm: selectedImg.WidthMm)
+                {
+                    Owner = this
+                };
+
+                if (dlg.ShowDialog() == true && dlg.ProducedEntities.Count > 0)
+                {
+                    Point2D pos = selectedImg.Position;
+                    double rot = selectedImg.RotationDegrees;
+                    var positioned = new List<CadEntity>(dlg.ProducedEntities.Count);
+                    foreach (var ent in dlg.ProducedEntities)
+                    {
+                        var moved = EntityTransformService.TranslateClone(ent, pos.X, pos.Y);
+                        if (Math.Abs(rot) > 1e-4)
+                            moved = EntityTransformService.RotateClone(moved, pos, rot);
+                        moved.IsSelected = true;
+                        positioned.Add(moved);
+                    }
+
+                    bool keepImg = positioned.Any(x => x is CadRasterImage);
+                    if (keepImg)
+                        positioned.RemoveAll(x => x is CadRasterImage);
+
+                    var toRemove = keepImg ? Array.Empty<CadEntity>() : new CadEntity[] { selectedImg };
+                    _document.ClearSelection();
+                    _document.ApplyBatchEditWithUndo(toRemove, positioned, "Görseli DXF Vektöre Dönüştür");
+                    _document.NotifySelectionChanged();
+                    CommandLine.AppendLog(string.Format(CultureInfo.InvariantCulture, "Altlık görsel {0} adet CAD vektör konturuna dönüştürüldü.", positioned.Count));
+                }
+                CanvasHost.Focus();
+                return;
+            }
+
+            var pickDlg = new OpenFileDialog
+            {
+                Title = "DXF Vektöre Dönüştürülecek veya Altlık Yapılacak Görseli Seçin",
+                Filter = "Görsel Dosyaları (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|Tüm Dosyalar (*.*)|*.*"
+            };
+            if (pickDlg.ShowDialog(this) == true)
+            {
+                ImportImageFileInteractive(pickDlg.FileName, placeWithCursor: _document.Entities.Count > 0, defaultVectorize: true);
+            }
+        }
+
+        private void OpenExportDialog()
+        {
+            CommitPendingLiveTextEdit();
+            if (_document.Entities.Count == 0)
+            {
+                CommandLine.AppendLog("Dışa aktarılacak çizim nesnesi bulunmuyor.");
+                return;
+            }
+
+            string baseName = !string.IsNullOrWhiteSpace(_document.CurrentFilePath)
+                ? Path.GetFileNameWithoutExtension(_document.CurrentFilePath)
+                : "nmdraw_cizim";
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Çizimi Dışa Aktar (DWG, DXF, SVG, PDF, 4K PNG)",
+                Filter = "AutoCAD DWG Çizimi (*.dwg)|*.dwg|AutoCAD 2007 DXF (*.dxf)|*.dxf|Vektörel SVG (*.svg)|*.svg|Vektörel PDF (*.pdf)|*.pdf|4K Yüksek Çözünürlüklü PNG (*.png)|*.png|4K JPEG Görüntü (*.jpg)|*.jpg",
+                DefaultExt = ".dwg",
+                FileName = baseName + ".dwg"
+            };
+
+            if (dlg.ShowDialog(this) != true)
+                return;
+
+            ExportToFileByExtension(dlg.FileName, updateCurrentDocPathIfCad: false);
+        }
+
+        private bool ExportToFileByExtension(string targetPath, bool updateCurrentDocPathIfCad)
+        {
+            string ext = (Path.GetExtension(targetPath) ?? string.Empty).ToLowerInvariant();
+            try
+            {
+                if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
+                {
+                    _screenshotService.ExportAutoFitHighResImage(
+                        targetPath,
+                        _document,
+                        CanvasScreenshotService.Default4KWidth,
+                        CanvasScreenshotService.Default4KHeight,
+                        showGrid: _renderer.ShowGrid,
+                        copyToClipboard: true);
+                    CommandLine.AppendLog("4K görüntü dışa aktarıldı ve panoya kopyalandı: " + Path.GetFileName(targetPath));
+                    return true;
+                }
+
+                if (ext == ".svg")
+                {
+                    _svgPdfService.SaveSvg(targetPath, _document);
+                    CommandLine.AppendLog("Vektörel SVG dışa aktarıldı (1:1 mm): " + Path.GetFileName(targetPath));
+                    return true;
+                }
+
+                if (ext == ".pdf")
+                {
+                    _svgPdfService.SaveVectorPdf(targetPath, _document);
+                    CommandLine.AppendLog("Vektörel PDF dışa aktarıldı: " + Path.GetFileName(targetPath));
+                    return true;
+                }
+
+                if (ext == ".dwg")
+                {
+                    _dwgService.SaveDwg(targetPath, _document);
+                    if (updateCurrentDocPathIfCad)
+                    {
+                        _document.CurrentFilePath = targetPath;
+                        _document.IsModified = false;
+                        RebuildWorkspaceTabStrip();
+                        UpdateWindowTitle();
+                    }
+                    CommandLine.AppendLog("AutoCAD DWG kaydedildi: " + Path.GetFileName(targetPath));
+                    return true;
+                }
+
+                // Varsayılan: Standart AutoCAD 2007 DXF
+                var contourReport = ContourValidator.Analyze(_document, ContourValidator.DefaultTolerance);
+                _renderer.OpenContourMarkers.Clear();
+                _renderer.BranchContourMarkers.Clear();
+                if (contourReport.OpenEndpoints.Count > 0)
+                    _renderer.OpenContourMarkers.AddRange(contourReport.OpenEndpoints);
+                if (contourReport.BranchJunctions.Count > 0)
+                    _renderer.BranchContourMarkers.AddRange(contourReport.BranchJunctions);
+                _renderer.InvalidateSceneCache();
+
+                string prevPath = _document.CurrentFilePath;
+                bool prevMod = _document.IsModified;
+                _dxfService.SaveR2007(targetPath, _document);
+                if (!updateCurrentDocPathIfCad)
+                {
+                    _document.CurrentFilePath = prevPath;
+                    _document.IsModified = prevMod;
+                }
+                else
+                {
+                    RebuildWorkspaceTabStrip();
+                    UpdateWindowTitle();
+                }
+                SkiaCanvas.InvalidateVisual();
+
+                string openInfo = !contourReport.IsClean
+                    ? string.Format(" (UYARI: {0} açık kontur/kavşak ucu işaretlendi!)", contourReport.TotalIssueCount)
+                    : " (Tüm konturlar kapalı)";
+                CommandLine.AppendLog("DXF kaydedildi: " + Path.GetFileName(targetPath) + openInfo);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Dosya kaydetme / dışa aktarma hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+        }
+
+        private void HandleSmartPaste()
+        {
+            CommitPendingLiveTextEdit();
+
+            // 1. Son kopyalama NMDRAW içinden yapıldıysa doğrudan dahili CAD panosunu yapıştır
+            if (CadClipboard.IsLatestFromInternalCopy() && CadClipboard.HasItems)
+            {
+                ActivateTool(new PasteTool());
+                return;
+            }
+
+            // 2. Dış Pano Kontrolü: AutoCAD (DWG / EMF), Gezgin Dosyası, SVG veya Ekran Alıntısı / Pano Görseli
+            var external = _externalClipboardService.TryExtractFromSystemClipboard();
+            if (external != null)
+            {
+                if (external.Kind == ExternalClipboardKind.CadEntities && external.Entities.Count > 0)
+                {
+                    foreach (var ent in external.Entities)
+                    {
+                        if (!string.IsNullOrWhiteSpace(ent.Layer))
+                            _document.AddOrGetLayer(ent.Layer, CadColor.White);
+                    }
+                    PopulateRibbonAndPropertySelectors();
+                    CadClipboard.StageExternalItemsForPaste(external.Entities);
+                    ActivateTool(new PasteTool());
+                    CommandLine.AppendLog(string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0} üzerinden {1} şekil alındı — Yerleştirmek için tıklayın.",
+                        external.SourceDescription ?? "Pano",
+                        external.Entities.Count));
+                    return;
+                }
+
+                if (external.Kind == ExternalClipboardKind.RasterImage && external.ImageResource != null)
+                {
+                    var dlg = new ImageImportDialog(external.ImageResource, defaultVectorizeMode: false, initialWidthMm: 200.0)
+                    {
+                        Owner = this
+                    };
+
+                    if (dlg.ShowDialog() == true && dlg.ProducedEntities.Count > 0)
+                    {
+                        CadClipboard.StageExternalItemsForPaste(dlg.ProducedEntities);
+                        ActivateTool(new PasteTool());
+                        CommandLine.AppendLog(string.Format(
+                            CultureInfo.InvariantCulture,
+                            "Pano görseli hazır ({0} nesne) — Yerleştirmek için tıklayın.",
+                            dlg.ProducedEntities.Count));
+                    }
+                    CanvasHost.Focus();
+                    return;
+                }
+            }
+
+            // 3. Yedek: Dahili panoda önceki öğeler varsa onları yapıştır
+            ActivateTool(new PasteTool());
         }
 
         private void Window_DragOver(object sender, DragEventArgs e)
@@ -2978,7 +3380,7 @@ namespace NMDRAW.UI
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (files != null && files.Any(f => f.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)))
+                if (files != null && files.Any(IsSupportedDropOrOpenFile))
                 {
                     e.Effects = DragDropEffects.Copy;
                     e.Handled = true;
@@ -2995,7 +3397,7 @@ namespace NMDRAW.UI
             var files = e.Data.GetData(DataFormats.FileDrop) as string[];
             if (files == null) return;
 
-            foreach (string f in files.Where(x => x.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)))
+            foreach (string f in files.Where(IsSupportedDropOrOpenFile))
             {
                 OpenDxfFileIntoWorkspace(f);
             }
@@ -3010,8 +3412,8 @@ namespace NMDRAW.UI
             {
                 var dlg = new SaveFileDialog
                 {
-                    Title = "DXF Dosyası Kaydet",
-                    Filter = "DXF Çizim Dosyası (*.dxf)|*.dxf",
+                    Title = "Çizim Dosyasını Kaydet (DXF, DWG, SVG, PDF)",
+                    Filter = "AutoCAD 2007 DXF (*.dxf)|*.dxf|AutoCAD DWG (*.dwg)|*.dwg|Vektörel SVG (*.svg)|*.svg|Vektörel PDF (*.pdf)|*.pdf",
                     DefaultExt = ".dxf",
                     FileName = !string.IsNullOrEmpty(_document.CurrentFilePath)
                         ? Path.GetFileName(_document.CurrentFilePath)
@@ -3024,33 +3426,7 @@ namespace NMDRAW.UI
                 targetPath = dlg.FileName;
             }
 
-            try
-            {
-                var contourReport = ContourValidator.Analyze(_document, ContourValidator.DefaultTolerance);
-                _renderer.OpenContourMarkers.Clear();
-                _renderer.BranchContourMarkers.Clear();
-                if (contourReport.OpenEndpoints.Count > 0)
-                    _renderer.OpenContourMarkers.AddRange(contourReport.OpenEndpoints);
-                if (contourReport.BranchJunctions.Count > 0)
-                    _renderer.BranchContourMarkers.AddRange(contourReport.BranchJunctions);
-                _renderer.InvalidateSceneCache();
-
-                _dxfService.SaveR2007(targetPath, _document);
-                RebuildWorkspaceTabStrip();
-                UpdateWindowTitle();
-                SkiaCanvas.InvalidateVisual();
-
-                string openInfo = !contourReport.IsClean
-                    ? string.Format(" (UYARI: {0} açık kontur/kavşak ucu işaretlendi!)", contourReport.TotalIssueCount)
-                    : " (Tüm konturlar kapalı)";
-                CommandLine.AppendLog("DXF kaydedildi: " + Path.GetFileName(targetPath) + openInfo);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, "DXF kaydetme hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
+            return ExportToFileByExtension(targetPath, updateCurrentDocPathIfCad: true);
         }
 
         private void CaptureAutoFitScreenshotDialog()
@@ -3296,7 +3672,7 @@ namespace NMDRAW.UI
 
         private void UpdateDocumentSummary()
         {
-            int lines = 0, polys = 0, circles = 0, arcs = 0, dims = 0, texts = 0;
+            int lines = 0, polys = 0, circles = 0, arcs = 0, dims = 0, texts = 0, imgs = 0;
             var entities = _document.Entities;
             int total = entities.Count;
 
@@ -3310,18 +3686,17 @@ namespace NMDRAW.UI
                     case CadArc _: arcs++; break;
                     case CadDimension _: dims++; break;
                     case CadText _: texts++; break;
+                    case CadRasterImage _: imgs++; break;
                 }
             }
 
-            DocSummaryText.Text = string.Format(
-                "Toplam Nesne : {0}\nLine         : {1}\nPolyline     : {2}\nCircle       : {3}\nArc          : {4}\nDimension    : {5}\nText         : {6}",
-                total,
-                lines,
-                polys,
-                circles,
-                arcs,
-                dims,
-                texts);
+            DocSummaryText.Text = imgs > 0
+                ? string.Format(
+                    "Toplam Nesne : {0}\nLine         : {1}\nPolyline     : {2}\nCircle       : {3}\nArc          : {4}\nDimension    : {5}\nText         : {6}\nGörsel       : {7}",
+                    total, lines, polys, circles, arcs, dims, texts, imgs)
+                : string.Format(
+                    "Toplam Nesne : {0}\nLine         : {1}\nPolyline     : {2}\nCircle       : {3}\nArc          : {4}\nDimension    : {5}\nText         : {6}",
+                    total, lines, polys, circles, arcs, dims, texts);
         }
 
         #endregion
@@ -3551,6 +3926,28 @@ namespace NMDRAW.UI
                         }
                         PropPolylineClosedCheck.IsChecked = poly.IsClosed;
                         PropPolylineClosedCheck.Visibility = Visibility.Visible;
+                        break;
+
+                    case CadRasterImage img:
+                        AddReadOnlyRow("ImgPx", "Piksel Boyut", string.Format(CultureInfo.InvariantCulture, "{0} × {1} px", img.Resource?.PixelWidth ?? 0, img.Resource?.PixelHeight ?? 0));
+                        AddEditableRow("ImgWidth", "Genişlik (mm)", Fmt3(img.WidthMm));
+                        AddEditableRow("ImgHeight", "Yükseklik (mm)", Fmt3(img.HeightMm));
+                        AddEditableRow("ImgOpacity", "Saydamlık (%)", Math.Round(img.Opacity * 100.0).ToString(CultureInfo.InvariantCulture));
+                        AddEditableRow("ImgRotation", "Dönüş Açısı (°)", Fmt2(img.RotationDegrees));
+                        AddEditableRow("ImgPosX", "Konum X", Fmt3(img.Position.X));
+                        AddEditableRow("ImgPosY", "Konum Y", Fmt3(img.Position.Y));
+                        var convertBtn = new Button
+                        {
+                            Content = "⚡ Vektöre / DXF Çizgiye Dönüştür",
+                            Style = (Style)FindResource("CadToolButtonStyle"),
+                            Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80)),
+                            FontWeight = FontWeights.SemiBold,
+                            Margin = new Thickness(0, 6, 0, 2),
+                            Height = 28
+                        };
+                        convertBtn.Click += (s, ev) => ConvertSelectedOrPickedImageToVectors();
+                        PropEditableFieldsPanel.Children.Add(convertBtn);
+                        BtnApplyNumericProps.Visibility = Visibility.Visible;
                         break;
 
                     case CadDimension dim:
@@ -4044,6 +4441,15 @@ namespace NMDRAW.UI
                     if (_propDimPrecisionCombo != null)
                         _propDimPrecisionCombo.SelectedIndex = Math.Max(0, Math.Min(3, dim.Precision));
                     break;
+
+                case CadRasterImage img:
+                    SetTextBoxIfUnfocused("ImgWidth", Fmt3(img.WidthMm));
+                    SetTextBoxIfUnfocused("ImgHeight", Fmt3(img.HeightMm));
+                    SetTextBoxIfUnfocused("ImgOpacity", Math.Round(img.Opacity * 100.0).ToString(CultureInfo.InvariantCulture));
+                    SetTextBoxIfUnfocused("ImgRotation", Fmt2(img.RotationDegrees));
+                    SetTextBoxIfUnfocused("ImgPosX", Fmt3(img.Position.X));
+                    SetTextBoxIfUnfocused("ImgPosY", Fmt3(img.Position.Y));
+                    break;
             }
 
             _suppressPropertyEvents = false;
@@ -4497,6 +4903,16 @@ namespace NMDRAW.UI
                     td.Suffix = sd.Suffix;
                     td.TextOverride = sd.TextOverride;
                     break;
+
+                case CadRasterImage ti when source is CadRasterImage si:
+                    ti.Position = si.Position;
+                    ti.WidthMm = si.WidthMm;
+                    ti.HeightMm = si.HeightMm;
+                    ti.Opacity = si.Opacity;
+                    ti.RotationDegrees = si.RotationDegrees;
+                    ti.FlipHorizontal = si.FlipHorizontal;
+                    ti.FlipVertical = si.FlipVertical;
+                    break;
             }
         }
 
@@ -4824,6 +5240,36 @@ namespace NMDRAW.UI
                             txt.Height = th;
                             txt.LetterSpacing = ls;
                             txt.Rotation = tr;
+                            hasChange = true;
+                        }
+                    }
+                    break;
+
+                case CadRasterImage img:
+                    if (TryGetInputDouble("ImgWidth", out double iw) && iw > 0.1 &&
+                        TryGetInputDouble("ImgHeight", out double ih) && ih > 0.1 &&
+                        TryGetInputDouble("ImgOpacity", out double iop) &&
+                        TryGetInputDouble("ImgRotation", out double irot) &&
+                        TryGetInputDouble("ImgPosX", out double ipx) &&
+                        TryGetInputDouble("ImgPosY", out double ipy))
+                    {
+                        double clampedOp = Math.Max(0.05, Math.Min(1.0, iop / 100.0));
+                        Point2D newImgPos = new Point2D(ipx, ipy);
+                        if (Math.Abs(iw - img.WidthMm) > 1e-4 ||
+                            Math.Abs(ih - img.HeightMm) > 1e-4 ||
+                            Math.Abs(clampedOp - img.Opacity) > 1e-4 ||
+                            Math.Abs(irot - img.RotationDegrees) > 1e-4 ||
+                            newImgPos.DistanceTo(img.Position) > 1e-5)
+                        {
+                            if (Math.Abs(iw - img.WidthMm) > 1e-4 && Math.Abs(ih - img.HeightMm) <= 1e-4 && img.WidthMm > 1e-4)
+                            {
+                                ih = img.HeightMm * (iw / img.WidthMm);
+                            }
+                            img.WidthMm = iw;
+                            img.HeightMm = ih;
+                            img.Opacity = clampedOp;
+                            img.RotationDegrees = GeometryMath.NormalizeAngleDegrees(irot);
+                            img.Position = newImgPos;
                             hasChange = true;
                         }
                     }
