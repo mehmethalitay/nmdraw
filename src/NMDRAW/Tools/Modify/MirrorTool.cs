@@ -76,12 +76,11 @@ namespace NMDRAW.Tools.Modify
 
             if (_step == Step.PickAxisSecond)
             {
-                // Yalnızca klavyeden açı/uzunluk kilitlenmişse (hasSnap) veya Shift basılıysa kilitle;
-                // aksi halde ayna eksenini 360° her açıda sonsuz ve akıcı döndür!
-                bool shiftOrtho = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                // F8 (Ortho) veya Shift aktifse anlık olarak 0°/90°/180°/270° eksenlerine kilitle; kapalıysa 360° serbest döndür!
+                bool orthoLock = _ctx != null && _ctx.IsEffectiveOrtho;
                 _axisP2 = hasSnap
                     ? snappedOrConstrainedWorld
-                    : (shiftOrtho ? GeometryMath.ApplyOrtho(_axisP1, rawWorld) : rawWorld);
+                    : (orthoLock ? GeometryMath.ApplyOrtho(_axisP1, rawWorld) : rawWorld);
 
                 _ctx.RequestRedraw();
             }
@@ -116,14 +115,15 @@ namespace NMDRAW.Tools.Modify
                 _axisP1 = snappedOrConstrainedWorld;
                 _axisP2 = _axisP1;
                 _step = Step.PickAxisSecond;
-                _ctx.SetPrompt("MIRROR — Ekseni serbestçe çevirip 2. noktayı tıklayın veya açı girin (Shift: 90° Kilit):");
+                _ctx.SetPrompt("MIRROR — Ekseni çevirip 2. noktayı tıklayın veya açı girin [F8 / Shift: Anlık 90° Eksen Kilidi]:");
                 _ctx.RequestRedraw();
             }
             else if (_step == Step.PickAxisSecond)
             {
+                bool orthoLock = (_ctx != null && _ctx.IsOrthoEnabled) ^ isShiftDown;
                 Point2D p2 = hasSnap
                     ? snappedOrConstrainedWorld
-                    : (isShiftDown ? GeometryMath.ApplyOrtho(_axisP1, rawWorld) : rawWorld);
+                    : (orthoLock ? GeometryMath.ApplyOrtho(_axisP1, rawWorld) : rawWorld);
 
                 if (_axisP1.DistanceTo(p2) <= 1e-6)
                     return;
@@ -187,7 +187,7 @@ namespace NMDRAW.Tools.Modify
                     _axisP1 = p1;
                     _axisP2 = p1;
                     _step = Step.PickAxisSecond;
-                    _ctx.SetPrompt("MIRROR — Ekseni serbestçe çevirip 2. noktayı tıklayın veya açı girin (Shift: 90° Kilit):");
+                    _ctx.SetPrompt("MIRROR — Ekseni çevirip 2. noktayı tıklayın veya açı girin [F8 / Shift: Anlık 90° Eksen Kilidi]:");
                     _ctx.RequestRedraw();
                     return true;
                 }

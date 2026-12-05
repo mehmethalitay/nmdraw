@@ -49,7 +49,7 @@ namespace NMDRAW.Tools.Draw
             _rawCursorWorld = rawWorld;
             _cursorScreen = screenPos;
             Point2D? basePt = _vertices.Count > 0 ? _vertices[_vertices.Count - 1].Position : (Point2D?)null;
-            _previewWorld = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap);
+            _previewWorld = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap, rawWorld);
             if (_vertices.Count > 0)
                 _ctx.RequestRedraw();
         }
@@ -65,7 +65,7 @@ namespace NMDRAW.Tools.Draw
             if (mouseButton != 0) return;
 
             Point2D? basePt = _vertices.Count > 0 ? _vertices[_vertices.Count - 1].Position : (Point2D?)null;
-            Point2D pt = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap);
+            Point2D pt = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap, rawWorld);
             AddVertex(pt);
         }
 

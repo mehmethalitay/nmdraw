@@ -200,7 +200,7 @@ namespace NMDRAW.Tools
             if (_activeGrip.HasValue)
             {
                 Point2D? basePt = GetDynamicBasePoint();
-                _gripPreviewWorld = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap);
+                _gripPreviewWorld = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap, rawWorld);
                 _gripPreviewClone = GripManager.CreateStretchedClone(_activeGrip.Value, _gripPreviewWorld);
                 _ctx.RequestRedraw();
                 return;
@@ -283,7 +283,7 @@ namespace NMDRAW.Tools
             if (_activeGrip.HasValue)
             {
                 Point2D? basePt = GetDynamicBasePoint();
-                Point2D target = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap);
+                Point2D target = _ctx.ApplyConstraint(basePt, snappedOrConstrainedWorld, hasSnap, rawWorld);
                 CommitGripEdit(target);
                 return;
             }

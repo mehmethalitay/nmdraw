@@ -16,17 +16,25 @@ namespace NMDRAW.Tools
         public bool IsOrthoEnabled { get; set; }
         public bool IsGridSnapEnabled { get; set; }
         public bool IsDynamicInputEnabled { get; set; } = true;
+        public bool HasExplicitTypedAngle { get; set; }
+
+        public bool IsShiftPressed => (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Shift) != 0;
+        public bool IsEffectiveOrtho => IsOrthoEnabled ^ IsShiftPressed;
 
         public Action<string> SetPrompt { get; set; }
         public Action<string> LogMessage { get; set; }
         public Action RequestRedraw { get; set; }
         public Action ReturnToDefaultTool { get; set; }
 
-        public Point2D ApplyConstraint(Point2D? basePoint, Point2D candidateWorld, bool hasActiveSnap)
+        public Point2D ApplyConstraint(Point2D? basePoint, Point2D candidateWorld, bool hasActiveSnap, Point2D? rawCursorHint = null)
         {
-            if (!hasActiveSnap && IsOrthoEnabled && basePoint.HasValue)
+            if (!HasExplicitTypedAngle && IsEffectiveOrtho && basePoint.HasValue)
             {
-                return GeometryMath.ApplyOrtho(basePoint.Value, candidateWorld);
+                Point2D bp = basePoint.Value;
+                Point2D dirRef = rawCursorHint ?? candidateWorld;
+                if (Math.Abs(dirRef.X - bp.X) >= Math.Abs(dirRef.Y - bp.Y))
+                    return new Point2D(candidateWorld.X, bp.Y);
+                return new Point2D(bp.X, candidateWorld.Y);
             }
             return candidateWorld;
         }
@@ -58,6 +66,42 @@ namespace NMDRAW.Tools
             if (string.IsNullOrWhiteSpace(text)) return false;
             string normalized = text.Trim().Replace(',', '.');
             return double.TryParse(normalized, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        /// <summary>
+        /// mm, cm ve m birim son-eklerini destekleyen uzunluk çözümleyici.
+        /// Örn: "140cm" -> 1400.0 mm, "1.4m" -> 1400.0 mm, "1400mm" -> 1400.0 mm, "140" -> 140 * defaultUnitFactor.
+        /// </summary>
+        public static bool TryParseLengthMm(string text, out double valueMm, double defaultUnitFactor = 1.0)
+        {
+            valueMm = 0.0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+
+            string s = text.Trim();
+            double mult = defaultUnitFactor;
+
+            if (s.EndsWith("mm", StringComparison.OrdinalIgnoreCase))
+            {
+                mult = 1.0;
+                s = s.Substring(0, s.Length - 2).Trim();
+            }
+            else if (s.EndsWith("cm", StringComparison.OrdinalIgnoreCase))
+            {
+                mult = 10.0;
+                s = s.Substring(0, s.Length - 2).Trim();
+            }
+            else if (s.EndsWith("m", StringComparison.OrdinalIgnoreCase) && s.Length > 1)
+            {
+                mult = 1000.0;
+                s = s.Substring(0, s.Length - 1).Trim();
+            }
+
+            if (TryParseDouble(s, out double raw))
+            {
+                valueMm = raw * mult;
+                return true;
+            }
+            return false;
         }
 
         public static bool TryParsePointOrDistance(
@@ -108,8 +152,8 @@ namespace NMDRAW.Tools
                 }
             }
 
-            // Doğrudan mesafe girişi (örn. 0.001 veya 150.5): imleç yönünde ilerle
-            if (basePoint.HasValue && TryParseDouble(s, out double directDist))
+            // Doğrudan mesafe girişi (örn. 0.001, 150.5 veya 140cm): imleç yönünde ilerle
+            if (basePoint.HasValue && TryParseLengthMm(s, out double directDist, 1.0))
             {
                 Point2D target = isOrtho
                     ? GeometryMath.ApplyOrtho(basePoint.Value, currentCursorDirectionPoint)

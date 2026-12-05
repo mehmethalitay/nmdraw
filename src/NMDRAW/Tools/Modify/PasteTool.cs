@@ -16,8 +16,8 @@ namespace NMDRAW.Tools.Modify
 
         public string Name => "PASTE";
         public bool ShowPickbox => false;
-        public IEnumerable<Point2D> GetExtraSnapPoints() => null;
-        public Point2D? GetDynamicBasePoint() => null;
+        public IEnumerable<Point2D> GetExtraSnapPoints() => CadClipboard.HasItems ? new[] { CadClipboard.BasePoint } : null;
+        public Point2D? GetDynamicBasePoint() => CadClipboard.HasItems ? CadClipboard.BasePoint : (Point2D?)null;
 
         public void OnActivate(EditorContext context)
         {
@@ -30,7 +30,7 @@ namespace NMDRAW.Tools.Modify
             }
 
             _ctx.Document.ClearSelection();
-            _ctx.SetPrompt(string.Format("YAPIŞTIR ({0} nesne) — Yerleşim noktasını tıklayın veya X,Y girin:", CadClipboard.Count));
+            _ctx.SetPrompt(string.Format("YAPIŞTIR ({0} nesne) — Yerleşim noktasını tıklayın veya X,Y girin [F8/Shift: Eksen Hizalı]:", CadClipboard.Count));
         }
 
         public void OnCancel() { }
@@ -38,7 +38,7 @@ namespace NMDRAW.Tools.Modify
         public void OnMouseMove(Point2D snappedOrConstrainedWorld, Point2D rawWorld, SKPoint screenPos, bool hasSnap)
         {
             _rawCursor = rawWorld;
-            _previewTarget = snappedOrConstrainedWorld;
+            _previewTarget = _ctx.ApplyConstraint(GetDynamicBasePoint(), snappedOrConstrainedWorld, hasSnap, rawWorld);
             _ctx.RequestRedraw();
         }
 
@@ -51,7 +51,8 @@ namespace NMDRAW.Tools.Modify
             }
             if (mouseButton == 0)
             {
-                CommitPaste(snappedOrConstrainedWorld);
+                Point2D target = _ctx.ApplyConstraint(GetDynamicBasePoint(), snappedOrConstrainedWorld, hasSnap, rawWorld);
+                CommitPaste(target);
             }
         }
 

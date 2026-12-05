@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -30,18 +31,27 @@ namespace NMDRAW.UI
         private static readonly string[] SupportedLineTypes = { "Continuous", "Dashed", "Center", "Dot" };
         private static List<string> _cachedSystemFonts;
 
-        private readonly CadDocument _document = new CadDocument();
-        private readonly ViewportCamera _camera = new ViewportCamera();
+        private readonly List<WorkspaceTabSession> _tabs = new List<WorkspaceTabSession>();
+        private WorkspaceTabSession _activeTab;
+        private int _nextUntitledTabNumber = 1;
+
+        private CadDocument _document => _activeTab.Document;
+        private ViewportCamera _camera => _activeTab.Camera;
+
         private readonly SnapEngine _snapEngine = new SnapEngine();
         private readonly SkiaCanvasRenderer _renderer = new SkiaCanvasRenderer();
         private readonly DxfService _dxfService = new DxfService();
         private readonly CanvasScreenshotService _screenshotService = new CanvasScreenshotService();
+        private readonly AppUpdateService _updateService = new AppUpdateService();
+        private UpdateCheckInfo _latestUpdateInfo;
+        private bool _isUpdatingApp;
 
         private readonly SelectionTool _selectionTool = new SelectionTool();
         private EditorContext _editorContext;
         private IEditorTool _activeTool;
         private ArrayTool _activeArrayTool;
         private NestingTool _activeNestingTool;
+        private ScaleTool _activeScaleTool;
         private string _lastCommandAlias = "L";
 
         private bool _isPanning;
@@ -56,6 +66,7 @@ namespace NMDRAW.UI
         private bool _suppressModeSync;
         private bool _suppressArrayBarEvents;
         private bool _suppressNestingBarEvents;
+        private bool _suppressScaleBarEvents;
         private bool _suppressMhaEvents;
         private bool _isRightPanelCollapsed;
         private bool _isApplyingInlinePropertyEdit;
@@ -80,6 +91,10 @@ namespace NMDRAW.UI
         public MainWindow()
         {
             InitializeComponent();
+
+            var initialSession = CreateSessionObject();
+            _tabs.Add(initialSession);
+            _activeTab = initialSession;
 
             _editorContext = new EditorContext
             {
@@ -118,10 +133,37 @@ namespace NMDRAW.UI
 
             _selectionTool.HoveredGripChanged += SelectionTool_HoveredGripChanged;
 
+            BtnAppUpdate.Content = "🔄 " + AppUpdateService.GetCurrentVersionDisplay();
+            UpdateDefaultDxfUiState();
             PopulateRibbonAndPropertySelectors();
+            RebuildWorkspaceTabStrip();
 
-            _document.DocumentChanged += (s, e) =>
+            CommandLine.CommandSubmitted += CommandLine_CommandSubmitted;
+            CommandLine.EscapePressed += (s, e) => HandleEscape();
+
+            StatusBar.ModesChanged += (s, e) => SyncModesFromStatusBar();
+            SyncModesFromStatusBar();
+
+            ActivateTool(_selectionTool);
+            UpdateUndoRedoButtons();
+            UpdateDocumentSummary();
+            RefreshPropertiesPanel();
+            UpdateWindowTitle();
+        }
+
+        private WorkspaceTabSession CreateSessionObject()
+        {
+            var session = new WorkspaceTabSession(_nextUntitledTabNumber++);
+
+            session.Document.DocumentChanged += (s, e) =>
             {
+                session.OpenContourMarkers.Clear();
+                if (session != _activeTab)
+                {
+                    RebuildWorkspaceTabStrip();
+                    return;
+                }
+
                 _renderer.OpenContourMarkers.Clear();
                 HideGripMiniMenu();
                 if (_activeTool == _selectionTool)
@@ -129,12 +171,16 @@ namespace NMDRAW.UI
                 UpdateUndoRedoButtons();
                 UpdateDocumentSummary();
                 UpdateSelectionStatusSummary();
+                RebuildWorkspaceTabStrip();
                 UpdateWindowTitle();
                 SkiaCanvas.InvalidateVisual();
             };
 
-            _document.SelectionChanged += (s, e) =>
+            session.Document.SelectionChanged += (s, e) =>
             {
+                if (session != _activeTab)
+                    return;
+
                 HideGripMiniMenu();
                 if (_activeTool == _selectionTool)
                     _selectionTool.RefreshGrips();
@@ -148,16 +194,23 @@ namespace NMDRAW.UI
                 SkiaCanvas.InvalidateVisual();
             };
 
-            CommandLine.CommandSubmitted += CommandLine_CommandSubmitted;
-            CommandLine.EscapePressed += (s, e) => HandleEscape();
+            return session;
+        }
 
-            StatusBar.ModesChanged += (s, e) => SyncModesFromStatusBar();
-            SyncModesFromStatusBar();
+        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (App.StartupDxfPaths.Count > 0)
+            {
+                var paths = App.StartupDxfPaths.ToList();
+                App.StartupDxfPaths.Clear();
+                foreach (string dxfPath in paths)
+                {
+                    OpenDxfFileIntoWorkspace(dxfPath);
+                }
+            }
 
-            ActivateTool(_selectionTool);
-            UpdateUndoRedoButtons();
-            UpdateDocumentSummary();
-            RefreshPropertiesPanel();
+            await Task.Delay(1800);
+            await CheckForAppUpdateSilentAsync();
         }
 
         #region Katman, ACI Renk, Çizgi Tipi & Sistem Fontu Seçicileri
@@ -349,9 +402,10 @@ namespace NMDRAW.UI
         private Point2D ComputeEffectiveWorld(Point2D rawWorld, out bool hasSnapOrLock)
         {
             Point2D? dynBase = _activeTool?.GetDynamicBasePoint();
+            _editorContext.HasExplicitTypedAngle = _renderer.DynamicInput.HasTypedAngle;
 
-            // Rotate ve Mirror açı/eksen adımlarında Ortho, Polar, Otrack, GridSnap ve OSNAP kilitlerini kapatarak
-            // 360° kesintisiz sonsuz serbest dönüş sağla (yalnızca klavyeden açı yazılırsa kilitle)
+            // Rotate ve Mirror açı/eksen adımlarında Polar, Otrack, GridSnap ve OSNAP kilitlerini kapatarak
+            // 360° serbest dönüş sağla; F8 (Ortho) veya Shift açıkken ise anlık 0°/90°/180°/270° eksen kilidi uygula!
             if (IsFreeAngleRotationOrMirrorActive())
             {
                 _currentSnap = null;
@@ -387,7 +441,7 @@ namespace NMDRAW.UI
                     rawWorld,
                     dynBase,
                     _camera.ZoomScale,
-                    _editorContext.IsOrthoEnabled,
+                    _editorContext.IsEffectiveOrtho,
                     hasDirectSnap: false,
                     out bool tracked);
 
@@ -406,10 +460,16 @@ namespace NMDRAW.UI
                 _renderer.Tracking.ActiveRays.Clear();
             }
 
+            // Eksen kilidi (F8 veya Shift) aktifken tüm araçlarda hareket eksen yönünde tutulur
+            if (dynBase.HasValue && _editorContext.IsEffectiveOrtho && !_renderer.DynamicInput.HasTypedAngle)
+            {
+                candidate = _editorContext.ApplyConstraint(dynBase, candidate, hasSnapOrLock, rawWorld);
+            }
+
             // Kullanıcı Dynamic Input kutusuna rakam girmişse imleci o uzunluk ve/veya açıya kilitle!
             if (_renderer.DynamicInput.HasAnyTypedValue && dynBase.HasValue)
             {
-                Point2D orthoAdjusted = _editorContext.ApplyConstraint(dynBase, candidate, hasSnapOrLock);
+                Point2D orthoAdjusted = _editorContext.ApplyConstraint(dynBase, candidate, hasSnapOrLock, rawWorld);
                 candidate = _renderer.DynamicInput.ApplyAxisLocks(dynBase, orthoAdjusted, _activeTool?.Name ?? "SELECT");
                 hasSnapOrLock = true;
             }
@@ -481,14 +541,14 @@ namespace NMDRAW.UI
             Point2D? dynBase = _activeTool?.GetDynamicBasePoint();
             if (IsFreeAngleRotationOrMirrorActive())
             {
-                bool shiftOrtho = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-                _lastHudCursorWorld = (!hasSnapOrLock && shiftOrtho && dynBase.HasValue)
+                bool effOrtho = _editorContext.IsEffectiveOrtho;
+                _lastHudCursorWorld = (!hasSnapOrLock && effOrtho && dynBase.HasValue)
                     ? GeometryMath.ApplyOrtho(dynBase.Value, rawWorld)
                     : effectiveWorld;
             }
             else
             {
-                _lastHudCursorWorld = _editorContext.ApplyConstraint(dynBase, effectiveWorld, hasSnapOrLock);
+                _lastHudCursorWorld = _editorContext.ApplyConstraint(dynBase, effectiveWorld, hasSnapOrLock, rawWorld);
             }
 
             // Alt tuşu basılıyken Anlık Boşluk Ölçer (Quick Measure)
@@ -992,6 +1052,145 @@ namespace NMDRAW.UI
 
         #endregion
 
+        #region Modalsız Canlı Hedef Boyutlu Scale & Tek Eksen Ölçekleme (SC / SCX) Çubuğu
+
+        private void AttachInteractiveScaleBar(ScaleTool tool)
+        {
+            _activeScaleTool = tool;
+            SyncScaleBarFromTool();
+            ScaleContextBar.Visibility = Visibility.Visible;
+        }
+
+        private void DetachInteractiveScaleBar()
+        {
+            _activeScaleTool = null;
+            ScaleContextBar.Visibility = Visibility.Collapsed;
+        }
+
+        private void SyncScaleBarFromTool()
+        {
+            if (_activeScaleTool == null) return;
+            _suppressScaleBarEvents = true;
+
+            CmbScaleMode.SelectedIndex = _activeScaleTool.AxisMode == ScaleAxisLockMode.ProportionalXY ? 0
+                : _activeScaleTool.AxisMode == ScaleAxisLockMode.SingleAxisX ? 1
+                : _activeScaleTool.AxisMode == ScaleAxisLockMode.SingleAxisY ? 2
+                : 3;
+
+            CmbScaleUnit.SelectedIndex = _activeScaleTool.DisplayUnit == ScaleDisplayUnit.Centimeter ? 1 : 0;
+
+            double uf = _activeScaleTool.UnitFactor;
+            string unit = _activeScaleTool.UnitSuffix;
+
+            LblScaleOrigSize.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                "Mevcut: {0:0.##} x {1:0.##} {2}",
+                _activeScaleTool.OriginalWidthMm / uf,
+                _activeScaleTool.OriginalHeightMm / uf,
+                unit);
+
+            if (!TxtScaleTargetX.IsKeyboardFocused)
+                TxtScaleTargetX.Text = (_activeScaleTool.TargetWidthMm / uf).ToString("0.###", CultureInfo.InvariantCulture);
+            if (!TxtScaleTargetY.IsKeyboardFocused)
+                TxtScaleTargetY.Text = (_activeScaleTool.TargetHeightMm / uf).ToString("0.###", CultureInfo.InvariantCulture);
+
+            if (!TxtScaleFactor.IsKeyboardFocused)
+            {
+                double displayFactor = _activeScaleTool.AxisMode == ScaleAxisLockMode.SingleAxisY
+                    ? _activeScaleTool.ScaleY
+                    : _activeScaleTool.ScaleX;
+                TxtScaleFactor.Text = displayFactor.ToString("0.####", CultureInfo.InvariantCulture);
+            }
+
+            _suppressScaleBarEvents = false;
+        }
+
+        private void ScaleContextBar_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && _activeScaleTool != null)
+            {
+                _activeScaleTool.CommitCurrentScaleAndFinish();
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                HandleEscape();
+                e.Handled = true;
+            }
+        }
+
+        private void ScaleMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressScaleBarEvents || _activeScaleTool == null) return;
+            int idx = CmbScaleMode.SelectedIndex;
+            var mode = idx == 1 ? ScaleAxisLockMode.SingleAxisX
+                : idx == 2 ? ScaleAxisLockMode.SingleAxisY
+                : idx == 3 ? ScaleAxisLockMode.IndependentXY
+                : ScaleAxisLockMode.ProportionalXY;
+            _activeScaleTool.SetAxisModeFromUi(mode);
+            HighlightActiveToolbarButton();
+            CanvasHost.Focus();
+        }
+
+        private void ScaleUnit_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressScaleBarEvents || _activeScaleTool == null) return;
+            _activeScaleTool.DisplayUnit = CmbScaleUnit.SelectedIndex == 1
+                ? ScaleDisplayUnit.Centimeter
+                : ScaleDisplayUnit.Millimeter;
+            SyncScaleBarFromTool();
+            CanvasHost.Focus();
+        }
+
+        private void TxtScaleTargetX_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressScaleBarEvents || _activeScaleTool == null) return;
+            if (CommandInputParser.TryParseLengthMm(TxtScaleTargetX.Text, out double targetXMm, _activeScaleTool.UnitFactor) &&
+                targetXMm > 0.01)
+            {
+                _activeScaleTool.SetTargetWidthMmFromUi(targetXMm);
+            }
+        }
+
+        private void TxtScaleTargetY_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressScaleBarEvents || _activeScaleTool == null) return;
+            if (CommandInputParser.TryParseLengthMm(TxtScaleTargetY.Text, out double targetYMm, _activeScaleTool.UnitFactor) &&
+                targetYMm > 0.01)
+            {
+                _activeScaleTool.SetTargetHeightMmFromUi(targetYMm);
+            }
+        }
+
+        private void TxtScaleFactor_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressScaleBarEvents || _activeScaleTool == null) return;
+            if (CommandInputParser.TryParseDouble(TxtScaleFactor.Text, out double factor) && factor > 1e-4)
+            {
+                _activeScaleTool.SetUniformOrAxisFactorFromUi(factor);
+            }
+        }
+
+        private void BtnScalePickBase_Click(object sender, RoutedEventArgs e)
+        {
+            _activeScaleTool?.BeginRepickBasePoint();
+            CanvasHost.Focus();
+        }
+
+        private void BtnScaleCommit_Click(object sender, RoutedEventArgs e)
+        {
+            _activeScaleTool?.CommitCurrentScaleAndFinish();
+            CanvasHost.Focus();
+        }
+
+        private void BtnScaleCancel_Click(object sender, RoutedEventArgs e)
+        {
+            HandleEscape();
+        }
+
+        #endregion
+
         #region Komut Satırı, İmleç Üzerinde Komut Autocomplete & Tam Klavye Kısayolları
 
         private void ActivateTool(IEditorTool tool)
@@ -1005,6 +1204,8 @@ namespace NMDRAW.UI
                 DetachInteractiveArrayBar();
             if (_activeTool is NestingTool && !(tool is NestingTool))
                 DetachInteractiveNestingBar();
+            if (_activeTool is ScaleTool && !(tool is ScaleTool))
+                DetachInteractiveScaleBar();
 
             if (tool == null) tool = _selectionTool;
             _activeTool = tool;
@@ -1036,7 +1237,8 @@ namespace NMDRAW.UI
             BtnFillet.BorderBrush = _activeTool is FilletTool ? activeBorder : normalBorder;
             BtnArray.BorderBrush = _activeTool is ArrayTool ? activeBorder : normalBorder;
             BtnOffset.BorderBrush = _activeTool is OffsetTool ? activeBorder : normalBorder;
-            BtnScale.BorderBrush = _activeTool is ScaleTool ? activeBorder : normalBorder;
+            BtnScale.BorderBrush = (_activeTool is ScaleTool st && !st.IsSingleAxisCommand) ? activeBorder : normalBorder;
+            BtnSingleAxisScale.BorderBrush = (_activeTool is ScaleTool stx && stx.IsSingleAxisCommand) ? activeBorder : normalBorder;
             BtnMatchProp.BorderBrush = _activeTool is MatchPropertiesTool ? activeBorder : normalBorder;
             BtnExplode.BorderBrush = _activeTool is ExplodeTool ? activeBorder : normalBorder;
             BtnPeditJoin.BorderBrush = _activeTool is PeditJoinTool ? activeBorder : normalBorder;
@@ -1183,8 +1385,32 @@ namespace NMDRAW.UI
                 case "SC":
                 case "SCALE":
                     _lastCommandAlias = "SC";
-                    ActivateTool(new ScaleTool());
+                    ActivateTool(new ScaleTool(singleAxisDefault: false)
+                    {
+                        OnAttachBar = AttachInteractiveScaleBar,
+                        OnDetachBar = DetachInteractiveScaleBar,
+                        OnStatsUpdated = SyncScaleBarFromTool
+                    });
                     break;
+
+                case "SCX":
+                case "SCY":
+                case "SC1":
+                case "TEKEKSEN":
+                case "STRETCHSCALE":
+                {
+                    _lastCommandAlias = "SCX";
+                    var scxTool = new ScaleTool(singleAxisDefault: true)
+                    {
+                        OnAttachBar = AttachInteractiveScaleBar,
+                        OnDetachBar = DetachInteractiveScaleBar,
+                        OnStatsUpdated = SyncScaleBarFromTool
+                    };
+                    if (upper == "SCY")
+                        scxTool.AxisMode = ScaleAxisLockMode.SingleAxisY;
+                    ActivateTool(scxTool);
+                    break;
+                }
 
                 case "O":
                 case "OFFSET":
@@ -1234,7 +1460,6 @@ namespace NMDRAW.UI
                     break;
 
                 case "MHA":
-                case "MHATRIM":
                     _lastCommandAlias = "MHA";
                     ActivateTool(new MhaTrimmerTool
                     {
@@ -1338,7 +1563,21 @@ namespace NMDRAW.UI
                     break;
 
                 case "NEW":
+                case "NEWTAB":
                     NewDrawing();
+                    break;
+
+                case "CLOSETAB":
+                    CloseWorkspaceTab(_activeTab);
+                    break;
+
+                case "DEFAULTDXF":
+                    RegisterDefaultDxfWithFeedback();
+                    break;
+
+                case "UPDATE":
+                case "GUNCELLE":
+                    _ = TriggerInteractiveAppUpdateAsync();
                     break;
 
                 default:
@@ -1382,10 +1621,9 @@ namespace NMDRAW.UI
                     SkiaCanvas.InvalidateVisual();
                 }
             }
-            else if ((e.Key == Key.LeftShift || e.Key == Key.RightShift) && _activeTool is TrimTool)
+            else if (e.Key == Key.LeftShift || e.Key == Key.RightShift)
             {
-                _activeTool.OnMouseMove(_lastRawCursorWorld, _lastRawCursorWorld, _currentCursorScreen ?? default, false);
-                SkiaCanvas.InvalidateVisual();
+                RefreshDynamicLockedPreview();
             }
         }
 
@@ -1413,11 +1651,10 @@ namespace NMDRAW.UI
                 return;
             }
 
-            // Trim / Extend aktifken Shift basıldığında önizlemeyi anında güncelle
-            if ((e.Key == Key.LeftShift || e.Key == Key.RightShift) && _activeTool is TrimTool)
+            // Shift basıldığında TÜM aktif araçlarda (Rotate, Scale, Mirror, Move, Line, Trim vb.) eksen kilidi önizlemesini anında tazele!
+            if (e.Key == Key.LeftShift || e.Key == Key.RightShift)
             {
-                _activeTool.OnMouseMove(_lastRawCursorWorld, _lastRawCursorWorld, _currentCursorScreen ?? default, false);
-                SkiaCanvas.InvalidateVisual();
+                RefreshDynamicLockedPreview();
             }
 
             // 1. İmleç Üzerinde Komut Autocomplete Açıkken (Yukarı/Aşağı ok, Backspace, Enter/Space, ESC)
@@ -1492,7 +1729,9 @@ namespace NMDRAW.UI
                 if (e.Key == Key.S) { SaveQuickOrAs(forceSaveAs: shift); e.Handled = true; return; }
                 if (e.Key == Key.P) { CaptureAutoFitScreenshotDialog(); e.Handled = true; return; }
                 if (e.Key == Key.O) { OpenDxfDialog(); e.Handled = true; return; }
-                if (e.Key == Key.N) { NewDrawing(); e.Handled = true; return; }
+                if (e.Key == Key.N || e.Key == Key.T) { NewDrawing(); e.Handled = true; return; }
+                if (e.Key == Key.W) { CloseWorkspaceTab(_activeTab); e.Handled = true; return; }
+                if (e.Key == Key.Tab) { CycleWorkspaceTab(shift ? -1 : +1); e.Handled = true; return; }
                 if (e.Key == Key.A) { SelectAllEntities(); e.Handled = true; return; }
 
                 if (e.Key == Key.C)
@@ -1711,6 +1950,17 @@ namespace NMDRAW.UI
                 : StatusBar.IsDynamicInputEnabled;
 
             CommandLine.AppendLog(label + ": " + (newState ? "AÇIK" : "KAPALI"));
+            RefreshDynamicLockedPreview();
+        }
+
+        private void QuickOrthoToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressModeSync) return;
+            StatusBar.IsOrthoEnabled = RbQuickOrtho.IsChecked == true;
+            SyncModesFromStatusBar();
+            CommandLine.AppendLog("EKSEN KİLİDİ (ORTHO - F8): " + (StatusBar.IsOrthoEnabled ? "AÇIK" : "KAPALI"));
+            RefreshDynamicLockedPreview();
+            CanvasHost.Focus();
         }
 
         private void RibbonHelperToggle_Click(object sender, RoutedEventArgs e)
@@ -1726,6 +1976,7 @@ namespace NMDRAW.UI
             else if (sender == RbToggleDyn) StatusBar.IsDynamicInputEnabled = RbToggleDyn.IsChecked == true;
 
             SyncModesFromStatusBar();
+            RefreshDynamicLockedPreview();
             CanvasHost.Focus();
         }
 
@@ -1749,13 +2000,13 @@ namespace NMDRAW.UI
             RbToggleGridSnap.IsChecked = StatusBar.IsGridSnapEnabled;
             RbToggleSnap.IsChecked = StatusBar.IsSnapEnabled;
             RbToggleOrtho.IsChecked = StatusBar.IsOrthoEnabled;
+            if (RbQuickOrtho != null) RbQuickOrtho.IsChecked = StatusBar.IsOrthoEnabled;
             RbTogglePolar.IsChecked = StatusBar.IsPolarEnabled;
             RbToggleOtrack.IsChecked = StatusBar.IsOsnapTrackEnabled;
             RbToggleDyn.IsChecked = StatusBar.IsDynamicInputEnabled;
             _suppressModeSync = false;
 
-            StatusBar.UpdateCoordinates(_lastHudCursorWorld, _camera.ZoomScale, _camera.GetDecadeGridStep());
-            SkiaCanvas.InvalidateVisual();
+            RefreshDynamicLockedPreview();
         }
 
         #endregion
@@ -1883,6 +2134,7 @@ namespace NMDRAW.UI
         private void BtnArray_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("AR");
         private void BtnOffset_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("O");
         private void BtnScale_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("SC");
+        private void BtnSingleAxisScale_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("SCX");
         private void BtnMatchProp_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("MA");
         private void BtnBreakAtPoint_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("BR");
         private void BtnMha_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("MHA");
@@ -2017,6 +2269,9 @@ namespace NMDRAW.UI
         private void BtnSave_Click(object sender, RoutedEventArgs e) => SaveQuickOrAs(forceSaveAs: false);
         private void BtnSaveAs_Click(object sender, RoutedEventArgs e) => SaveQuickOrAs(forceSaveAs: true);
         private void BtnHelp_Click(object sender, RoutedEventArgs e) => ShowShortcutHelp();
+        private void BtnNewTab_Click(object sender, RoutedEventArgs e) => NewDrawing();
+        private void BtnSetDefaultDxf_Click(object sender, RoutedEventArgs e) => RegisterDefaultDxfWithFeedback();
+        private void BtnAppUpdate_Click(object sender, RoutedEventArgs e) => _ = TriggerInteractiveAppUpdateAsync();
 
         private void SetRightPanelCollapsed(bool collapsed)
         {
@@ -2107,15 +2362,21 @@ namespace NMDRAW.UI
             SkiaCanvas.InvalidateVisual();
         }
 
-        private bool PromptSaveIfModified()
+        private bool PromptSaveTabIfModified(WorkspaceTabSession tab)
         {
-            CommitPendingLiveTextEdit();
-            if (!_document.IsModified || _document.Entities.Count == 0)
+            if (tab == null) return true;
+            if (tab == _activeTab)
+                CommitPendingLiveTextEdit();
+
+            if (!tab.Document.IsModified || tab.Document.Entities.Count == 0)
                 return true;
+
+            if (tab != _activeTab)
+                SwitchToTab(tab);
 
             var res = MessageBox.Show(
                 this,
-                "Değişiklikler kaydedilsin mi?",
+                string.Format("'{0}' sekmesindeki değişiklikler kaydedilsin mi?", tab.ShortName),
                 "NMDRAW — Kaydedilmemiş Değişiklikler",
                 MessageBoxButton.YesNoCancel,
                 MessageBoxImage.Question);
@@ -2129,54 +2390,323 @@ namespace NMDRAW.UI
             return true;
         }
 
+        private bool PromptSaveAllTabsBeforeClose()
+        {
+            CommitPendingLiveTextEdit();
+            foreach (var tab in _tabs.ToList())
+            {
+                if (!PromptSaveTabIfModified(tab))
+                    return false;
+            }
+            return true;
+        }
+
         private void Window_Closing(object sender, CancelEventArgs e)
         {
-            if (!PromptSaveIfModified())
+            if (_isUpdatingApp)
+                return;
+
+            if (!PromptSaveAllTabsBeforeClose())
                 e.Cancel = true;
+        }
+
+        private void SwitchToTab(WorkspaceTabSession target)
+        {
+            if (target == null || !_tabs.Contains(target))
+                return;
+
+            if (_activeTab == target)
+            {
+                RebuildWorkspaceTabStrip();
+                CanvasHost.Focus();
+                return;
+            }
+
+            CommitPendingLiveTextEdit();
+            HideGripMiniMenu();
+
+            if (_activeTab != null)
+            {
+                _activeTab.OpenContourMarkers.Clear();
+                _activeTab.OpenContourMarkers.AddRange(_renderer.OpenContourMarkers);
+            }
+
+            if (_activeTool != null && _activeTool != _selectionTool)
+            {
+                _activeTool.OnCancel();
+            }
+
+            _activeTab = target;
+            _editorContext.Document = _document;
+            _editorContext.Camera = _camera;
+
+            _renderer.OpenContourMarkers.Clear();
+            _renderer.OpenContourMarkers.AddRange(_activeTab.OpenContourMarkers);
+
+            PopulateRibbonAndPropertySelectors();
+            _suppressPropertyEvents = true;
+            SelectComboTag(ActiveLayerCombo, _document.ActiveLayerName);
+            SelectComboColor(ActiveColorCombo, _document.ActiveColor);
+            SelectComboTag(ActiveLineTypeCombo, _document.ActiveLineType ?? "Continuous");
+            _suppressPropertyEvents = false;
+
+            ActivateTool(_selectionTool);
+            UpdateUndoRedoButtons();
+            UpdateDocumentSummary();
+            UpdateSelectionStatusSummary();
+            RefreshPropertiesPanel();
+            RebuildWorkspaceTabStrip();
+            UpdateWindowTitle();
+
+            StatusBar.UpdateCoordinates(_lastHudCursorWorld, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            SkiaCanvas.InvalidateVisual();
+            CanvasHost.Focus();
+        }
+
+        private WorkspaceTabSession CreateNewWorkspaceTab(bool switchToNew = true)
+        {
+            var newTab = CreateSessionObject();
+            _tabs.Add(newTab);
+            if (switchToNew)
+            {
+                SwitchToTab(newTab);
+            }
+            else
+            {
+                RebuildWorkspaceTabStrip();
+            }
+            return newTab;
+        }
+
+        private void CloseWorkspaceTab(WorkspaceTabSession tab)
+        {
+            if (tab == null || !_tabs.Contains(tab))
+                return;
+
+            if (!PromptSaveTabIfModified(tab))
+                return;
+
+            int idx = _tabs.IndexOf(tab);
+            bool closingActive = (tab == _activeTab);
+            _tabs.Remove(tab);
+
+            if (_tabs.Count == 0)
+            {
+                var fresh = CreateSessionObject();
+                _tabs.Add(fresh);
+                _activeTab = null;
+                SwitchToTab(fresh);
+                CommandLine.AppendLog("Yeni çalışma sekmesi hazır: " + fresh.ShortName);
+                return;
+            }
+
+            if (closingActive)
+            {
+                int nextIdx = Math.Max(0, Math.Min(_tabs.Count - 1, idx));
+                _activeTab = null;
+                SwitchToTab(_tabs[nextIdx]);
+            }
+            else
+            {
+                RebuildWorkspaceTabStrip();
+            }
+        }
+
+        private void CycleWorkspaceTab(int delta)
+        {
+            if (_tabs.Count <= 1) return;
+            int cur = _tabs.IndexOf(_activeTab);
+            if (cur < 0) cur = 0;
+            int next = (cur + delta + _tabs.Count) % _tabs.Count;
+            SwitchToTab(_tabs[next]);
+        }
+
+        private void RebuildWorkspaceTabStrip()
+        {
+            if (WorkspaceTabsPanel == null)
+                return;
+
+            WorkspaceTabsPanel.Children.Clear();
+
+            foreach (var tab in _tabs)
+            {
+                bool isActive = (tab == _activeTab);
+
+                var pillBorder = new Border
+                {
+                    Background = isActive
+                        ? new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x12))
+                        : new SolidColorBrush(Color.FromRgb(0x22, 0x25, 0x2E)),
+                    BorderBrush = isActive
+                        ? new SolidColorBrush(Color.FromRgb(0x00, 0xA8, 0xFF))
+                        : new SolidColorBrush(Color.FromRgb(0x36, 0x3A, 0x45)),
+                    BorderThickness = isActive ? new Thickness(1, 2, 1, 0) : new Thickness(1, 1, 1, 0),
+                    CornerRadius = new CornerRadius(3, 3, 0, 0),
+                    Padding = new Thickness(9, 2, 5, 2),
+                    Margin = new Thickness(0, 0, 3, 0),
+                    Height = 25,
+                    Cursor = Cursors.Hand,
+                    ToolTip = tab.ToolTipPath
+                };
+
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+
+                var titleTxt = new TextBlock
+                {
+                    Text = tab.DisplayTitle,
+                    Foreground = isActive
+                        ? Brushes.White
+                        : new SolidColorBrush(Color.FromRgb(0xB8, 0xC0, 0xCC)),
+                    FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold,
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+
+                var closeBtn = new Button
+                {
+                    Content = "✕",
+                    Width = 17,
+                    Height = 17,
+                    MinHeight = 17,
+                    Padding = new Thickness(0),
+                    Margin = new Thickness(0),
+                    FontSize = 9.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)),
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Focusable = false,
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Sekmeyi Kapat (Ctrl+W)"
+                };
+
+                var capturedTab = tab;
+                closeBtn.Click += (s, ev) =>
+                {
+                    ev.Handled = true;
+                    CloseWorkspaceTab(capturedTab);
+                };
+
+                pillBorder.MouseDown += (s, ev) =>
+                {
+                    if (ev.ChangedButton == MouseButton.Middle)
+                    {
+                        ev.Handled = true;
+                        CloseWorkspaceTab(capturedTab);
+                    }
+                    else if (ev.ChangedButton == MouseButton.Left)
+                    {
+                        SwitchToTab(capturedTab);
+                    }
+                };
+
+                row.Children.Add(titleTxt);
+                row.Children.Add(closeBtn);
+                pillBorder.Child = row;
+                WorkspaceTabsPanel.Children.Add(pillBorder);
+            }
         }
 
         private void NewDrawing()
         {
-            if (!PromptSaveIfModified())
-                return;
-
-            _document.ClearAll();
-            PopulateRibbonAndPropertySelectors();
-            _camera.ResetView();
-            ActivateTool(_selectionTool);
-            UpdateWindowTitle();
-            UpdateSelectionStatusSummary();
-            CommandLine.AppendLog("Yeni çizim oluşturuldu.");
-            SkiaCanvas.InvalidateVisual();
+            var created = CreateNewWorkspaceTab(switchToNew: true);
+            CommandLine.AppendLog("Yeni çalışma alanı sekmesi açıldı: " + created.ShortName);
         }
 
         private void OpenDxfDialog()
         {
-            if (!PromptSaveIfModified())
-                return;
-
             var dlg = new OpenFileDialog
             {
-                Title = "DXF Dosyası Aç",
+                Title = "DXF Dosyası Aç (Çoklu Seçim Desteklenir)",
                 Filter = "AutoCAD DXF Dosyası (*.dxf)|*.dxf|Tüm Dosyalar (*.*)|*.*",
-                DefaultExt = ".dxf"
+                DefaultExt = ".dxf",
+                Multiselect = true
             };
 
             if (dlg.ShowDialog(this) != true)
                 return;
 
+            foreach (string file in dlg.FileNames)
+            {
+                OpenDxfFileIntoWorkspace(file);
+            }
+        }
+
+        public bool OpenDxfFileIntoWorkspace(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return false;
+
+            string fullPath = Path.GetFullPath(filePath);
+
+            // Zaten açık bir sekmede bu dosya varsa doğrudan o sekmeye geç!
+            var alreadyOpen = _tabs.FirstOrDefault(t =>
+                !string.IsNullOrWhiteSpace(t.Document.CurrentFilePath) &&
+                string.Equals(Path.GetFullPath(t.Document.CurrentFilePath), fullPath, StringComparison.OrdinalIgnoreCase));
+
+            if (alreadyOpen != null)
+            {
+                SwitchToTab(alreadyOpen);
+                CommandLine.AppendLog("Zaten açık olan sekmeye geçildi: " + alreadyOpen.ShortName);
+                return true;
+            }
+
+            // Aktif sekme boş ve değiştirilmemişse içine yükle; doluysa yeni sekmede aç!
+            WorkspaceTabSession targetTab = (_activeTab != null && _activeTab.IsBlankUnmodified)
+                ? _activeTab
+                : CreateNewWorkspaceTab(switchToNew: true);
+
+            if (targetTab != _activeTab)
+                SwitchToTab(targetTab);
+
             try
             {
-                var report = _dxfService.LoadWithReport(dlg.FileName, _document);
+                var report = _dxfService.LoadWithReport(fullPath, _document);
                 PopulateRibbonAndPropertySelectors();
                 ActivateTool(_selectionTool);
                 ZoomExtents();
+                RebuildWorkspaceTabStrip();
                 UpdateWindowTitle();
-                CommandLine.AppendLog(report.FormatSummary(Path.GetFileName(dlg.FileName)));
+                CommandLine.AppendLog(report.FormatSummary(Path.GetFileName(fullPath)));
+                return true;
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, "DXF okuma hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+        }
+
+        private void Window_DragOver(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files != null && files.Any(f => f.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)))
+                {
+                    e.Effects = DragDropEffects.Copy;
+                    e.Handled = true;
+                    return;
+                }
+            }
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private void Window_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            var files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null) return;
+
+            foreach (string f in files.Where(x => x.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase)))
+            {
+                OpenDxfFileIntoWorkspace(f);
             }
         }
 
@@ -2211,6 +2741,7 @@ namespace NMDRAW.UI
                     _renderer.OpenContourMarkers.AddRange(openPts);
 
                 _dxfService.SaveR2007(targetPath, _document);
+                RebuildWorkspaceTabStrip();
                 UpdateWindowTitle();
                 SkiaCanvas.InvalidateVisual();
 
@@ -2295,11 +2826,163 @@ namespace NMDRAW.UI
 
         private void UpdateWindowTitle()
         {
-            string file = string.IsNullOrEmpty(_document.CurrentFilePath)
-                ? "kesim_plani.dxf"
-                : Path.GetFileName(_document.CurrentFilePath);
-            string dirty = _document.IsModified ? "*" : "";
-            Title = string.Format("NMDRAW - {0}{1}", file, dirty);
+            string tabName = _activeTab != null ? _activeTab.DisplayTitle : "Çizim 1";
+            Title = string.Format("NMDRAW {0} — {1}", AppUpdateService.GetCurrentVersionDisplay(), tabName);
+        }
+
+        private void UpdateDefaultDxfUiState()
+        {
+            bool isReg = DxfFileAssociationService.IsRegisteredForCurrentExe();
+            if (BtnQuickDxfDefault != null)
+            {
+                BtnQuickDxfDefault.Content = isReg ? "✓ .DXF Varsayılan (NMDRAW)" : "📌 Varsayılan .DXF Yap";
+                BtnQuickDxfDefault.Foreground = isReg
+                    ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80))
+                    : new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15));
+            }
+        }
+
+        private void RegisterDefaultDxfWithFeedback()
+        {
+            try
+            {
+                var res = DxfFileAssociationService.RegisterCurrentExeAsDxfHandler(openWindowsSettingsIfLocked: true);
+                UpdateDefaultDxfUiState();
+                CommandLine.AppendLog(res.Message + " (" + res.ExecutablePath + ")");
+                MessageBox.Show(
+                    this,
+                    res.Message,
+                    "NMDRAW — Varsayılan DXF Programı",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "DXF dosya ilişkilendirme hatası:\n" + ex.Message, "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                CanvasHost.Focus();
+            }
+        }
+
+        private async Task CheckForAppUpdateSilentAsync()
+        {
+            try
+            {
+                var info = await _updateService.CheckForUpdatesAsync();
+                _latestUpdateInfo = info;
+                if (info != null && info.IsUpdateAvailable)
+                {
+                    BtnAppUpdate.Content = "⬇ Güncelle: " + info.RemoteVersionText;
+                    BtnAppUpdate.Foreground = new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80));
+                    BtnAppUpdate.BorderBrush = new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E));
+                    CommandLine.AppendLog(string.Format(
+                        "YENİ SÜRÜM BULUNDU: {0} (Mevcut: {1}) — Sağ üstteki '{2}' butonuna tıklayarak otomatik güncelleyebilirsiniz.",
+                        info.RemoteVersionText,
+                        AppUpdateService.GetCurrentVersionDisplay(),
+                        BtnAppUpdate.Content));
+                }
+            }
+            catch
+            {
+                // Çevrimdışı çalışma ortamında sessizce devam et
+            }
+        }
+
+        private async Task TriggerInteractiveAppUpdateAsync()
+        {
+            if (_isUpdatingApp) return;
+
+            BtnAppUpdate.IsEnabled = false;
+            string prevLabel = BtnAppUpdate.Content as string;
+            BtnAppUpdate.Content = "⏳ Kontrol...";
+
+            try
+            {
+                var info = await _updateService.CheckForUpdatesAsync();
+                _latestUpdateInfo = info;
+
+                if (info == null || (!info.IsUpdateAvailable && !string.IsNullOrWhiteSpace(info.ErrorMessage)))
+                {
+                    CommandLine.AppendLog("Güncelleme kontrolü: Henüz yayınlanmış yeni sürüm yok veya bağlantı kurulamadı (" + AppUpdateService.GetCurrentVersionDisplay() + ").");
+                    MessageBox.Show(
+                        this,
+                        string.Format("Mevcut sürümünüz: {0}\n\nSunucu durumu: Yeni güncelleme bulunamadı.", AppUpdateService.GetCurrentVersionDisplay()),
+                        "NMDRAW — Sürüm Kontrolü",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    BtnAppUpdate.Content = "🔄 " + AppUpdateService.GetCurrentVersionDisplay();
+                    return;
+                }
+
+                if (!info.IsUpdateAvailable)
+                {
+                    CommandLine.AppendLog("NMDRAW en güncel sürümde çalışıyor (" + AppUpdateService.GetCurrentVersionDisplay() + ").");
+                    MessageBox.Show(
+                        this,
+                        string.Format("NMDRAW en güncel sürümde çalışıyor ({0}).", AppUpdateService.GetCurrentVersionDisplay()),
+                        "NMDRAW — Güncel",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                    BtnAppUpdate.Content = "🔄 " + AppUpdateService.GetCurrentVersionDisplay();
+                    return;
+                }
+
+                BtnAppUpdate.Content = "⬇ Güncelle: " + info.RemoteVersionText;
+                string notesPart = string.IsNullOrWhiteSpace(info.ReleaseNotes)
+                    ? string.Empty
+                    : ("\n\nYenilikler:\n" + info.ReleaseNotes.Trim());
+
+                var confirm = MessageBox.Show(
+                    this,
+                    string.Format(
+                        "Yeni NMDRAW sürümü bulundu!\n\nMevcut Sürüm : {0}\nYeni Sürüm   : {1}{2}\n\nŞimdi otomatik indirilip güncellensin ve yeniden başlatılsın mı?",
+                        AppUpdateService.GetCurrentVersionDisplay(),
+                        info.RemoteVersionText,
+                        notesPart),
+                    "NMDRAW — Otomatik Güncelleme",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+
+                if (confirm != MessageBoxResult.Yes)
+                    return;
+
+                if (!PromptSaveAllTabsBeforeClose())
+                    return;
+
+                _isUpdatingApp = true;
+                var openDxfFiles = _tabs
+                    .Select(t => t.Document.CurrentFilePath)
+                    .Where(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p))
+                    .ToList();
+
+                string cmdScript = await _updateService.DownloadAndPrepareSelfUpdateAsync(
+                    info,
+                    openDxfFiles,
+                    status => Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        BtnAppUpdate.Content = "⏳ İndiriliyor...";
+                        CommandLine.AppendLog(status);
+                    })));
+
+                AppUpdateService.LaunchPreparedUpdater(cmdScript);
+                Application.Current.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                _isUpdatingApp = false;
+                BtnAppUpdate.Content = prevLabel ?? ("🔄 " + AppUpdateService.GetCurrentVersionDisplay());
+                MessageBox.Show(this, "Güncelleme hatası:\n" + ex.Message, "NMDRAW — Güncelleme Hatası", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                if (!_isUpdatingApp)
+                {
+                    BtnAppUpdate.IsEnabled = true;
+                    CanvasHost.Focus();
+                }
+            }
         }
 
         private void UpdateSelectionStatusSummary()

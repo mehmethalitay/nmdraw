@@ -18,6 +18,11 @@ Yeni bir bilgisayarda sistem genelinde `.NET SDK` kurulu olmayabilir. `.\scripts
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
 ```
 
+Yeni bir geliştirme tamamlandığında diğer tüm bilgisayarlarda açık olan NMDRAW uygulamalarına otomatik güncelleme yayınlamak için:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-update.ps1 -BumpPatch -Notes "Yeni ozellikler eklendi"
+```
+
 ## 2. Proje Klasör Yapısı
 - `src/NMDRAW/Assets/` — Uygulama ikonu (`nmdraw.ico`) ve üst şerit logosu (`nmdraw_logo.png`).
 - `src/NMDRAW/Core/` — `CadDocument`, `CadLayer`, `CadColor`, `UndoRedoManager` ve tüm `CadEntity` sınıfları (`CadLine`, `CadPolyline`, `CadCircle`, `CadArc`, `CadText`, `CadDimension`).

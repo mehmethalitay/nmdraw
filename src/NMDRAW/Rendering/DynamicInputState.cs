@@ -53,11 +53,12 @@ namespace NMDRAW.Rendering
             new CommandCatalogEntry("MI",       "MIRROR",      "Eksene Göre Aynala"),
             new CommandCatalogEntry("O",        "OFFSET",      "Paralel Kontur Ötele"),
             new CommandCatalogEntry("F",        "FILLET",      "Köşe Kapat (R=0) / Yuvarlat"),
-            new CommandCatalogEntry("SC",       "SCALE",       "Ölçekle (Referans: R)"),
+            new CommandCatalogEntry("SC",       "SCALE",       "Ölçekle / Hedef Boyut (X=140cm)"),
+            new CommandCatalogEntry("SCX",      "TEKEKSEN",    "Tek Eksende Net Ölçekle (X / Y)"),
             new CommandCatalogEntry("AR",       "ARRAY",       "Canlı Dikdörtgen / Polar Array"),
             new CommandCatalogEntry("MA",       "MATCHPROP",   "Özellik Eşleştir (Fırça)"),
             new CommandCatalogEntry("BR",       "BREAK",       "Noktadan Böl / Tel Girişi"),
-            new CommandCatalogEntry("MHA",      "MHATRIM",     "Köprü / Kanal Kesici (0.001 mm)"),
+            new CommandCatalogEntry("MHA",      "MHA",         "Köprü / Kanal Kesici (0.001 mm)"),
             new CommandCatalogEntry("NEST",     "DIZILIM",     "En İyi Yerleştirme / Kaç Adet Çıkar"),
             new CommandCatalogEntry("PNG",      "GORUNTU",     "Tam Sığdırılmış 4K Ekran Görüntüsü"),
             new CommandCatalogEntry("X",        "EXPLODE",     "Birleşik Nesneyi Patlat"),
@@ -557,7 +558,9 @@ namespace NMDRAW.Rendering
                     canvas.DrawRoundRect(rowRect, 2f, 2f, _selectedRowFillPaint);
 
                 float textBaseline = ry + 15f;
-                string title = string.Format("{0} ({1})", item.FullName, item.Alias);
+                string title = string.Equals(item.FullName, item.Alias, StringComparison.OrdinalIgnoreCase)
+                    ? item.Alias
+                    : string.Format("{0} ({1})", item.FullName, item.Alias);
                 canvas.DrawText(title, x + 8f, textBaseline, isSelected ? _valueTextPaint : _aliasTextPaint);
 
                 float descX = x + 132f;

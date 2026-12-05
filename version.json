@@ -1,0 +1,7 @@
+{
+    "version":  "1.8.0",
+    "publishedAt":  "2026-12-05T16:42:35+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.0/NMDRAW-Release.zip",
+    "sha256":  "62f8d67bf9ba938f61571d6c386744440f531885f8412e0f63a9e523e034ca64",
+    "notes":  "Anlik eksen kilidi (F8/Shift), sekmeli coklu calisma alani, net hedef boyutlu SC ve SCX tek eksen olcekleme, varsayilan DXF programi ve otomatik guncelleme sistemi eklendi."
+}

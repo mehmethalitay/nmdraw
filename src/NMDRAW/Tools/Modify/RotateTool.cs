@@ -77,11 +77,11 @@ namespace NMDRAW.Tools.Modify
 
             if (_step == Step.PickAngle)
             {
-                // Yalnızca klavyeden açı girilmişse (hasSnap) veya Shift basılıysa kilitle; aksi halde 360° kesintisiz serbest döndür!
-                bool shiftOrtho = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                // F8 (Ortho) veya Shift aktifse anlık olarak 0°/90°/180°/270° eksenlerine kilitle; kapalıysa 360° serbest döndür!
+                bool orthoLock = _ctx != null && _ctx.IsEffectiveOrtho;
                 Point2D target = hasSnap
                     ? snappedOrConstrainedWorld
-                    : (shiftOrtho ? GeometryMath.ApplyOrtho(_center, rawWorld) : rawWorld);
+                    : (orthoLock ? GeometryMath.ApplyOrtho(_center, rawWorld) : rawWorld);
 
                 _previewCursor = target;
                 if (_center.DistanceTo(target) > 1e-6)
@@ -113,14 +113,15 @@ namespace NMDRAW.Tools.Modify
                 _previewCursor = _center;
                 _previewAngleDeg = 0.0;
                 _step = Step.PickAngle;
-                _ctx.SetPrompt("ROTATE — Serbestçe çevirip tıklayın veya açı girin (Shift: 90° Kilit):");
+                _ctx.SetPrompt("ROTATE — Çevirip tıklayın veya açı girin [F8 / Shift: Anlık 90° Eksen Kilidi]:");
                 _ctx.RequestRedraw();
             }
             else if (_step == Step.PickAngle)
             {
+                bool orthoLock = (_ctx != null && _ctx.IsOrthoEnabled) ^ isShiftDown;
                 Point2D target = hasSnap
                     ? snappedOrConstrainedWorld
-                    : (isShiftDown ? GeometryMath.ApplyOrtho(_center, rawWorld) : rawWorld);
+                    : (orthoLock ? GeometryMath.ApplyOrtho(_center, rawWorld) : rawWorld);
 
                 if (_center.DistanceTo(target) > 1e-6)
                 {
@@ -163,7 +164,7 @@ namespace NMDRAW.Tools.Modify
                     _previewCursor = cp;
                     _previewAngleDeg = 0.0;
                     _step = Step.PickAngle;
-                    _ctx.SetPrompt("ROTATE — Serbestçe çevirip tıklayın veya açı girin (Shift: 90° Kilit):");
+                    _ctx.SetPrompt("ROTATE — Çevirip tıklayın veya açı girin [F8 / Shift: Anlık 90° Eksen Kilidi]:");
                     _ctx.RequestRedraw();
                     return true;
                 }

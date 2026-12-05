@@ -75,7 +75,7 @@ namespace NMDRAW.Tools.Modify
 
             if (_step == Step.PickTargetPoint)
             {
-                _previewTarget = _ctx.ApplyConstraint(_basePoint, snappedOrConstrainedWorld, hasSnap);
+                _previewTarget = _ctx.ApplyConstraint(_basePoint, snappedOrConstrainedWorld, hasSnap, rawWorld);
                 _ctx.RequestRedraw();
             }
         }
@@ -106,7 +106,7 @@ namespace NMDRAW.Tools.Modify
             }
             else if (_step == Step.PickTargetPoint)
             {
-                Point2D target = _ctx.ApplyConstraint(_basePoint, snappedOrConstrainedWorld, hasSnap);
+                Point2D target = _ctx.ApplyConstraint(_basePoint, snappedOrConstrainedWorld, hasSnap, rawWorld);
                 CommitMove(target);
             }
         }

@@ -1,0 +1,111 @@
+param(
+    [string]$Version = "",
+    [string]$Notes = "NMDRAW otomatik guncelleme paketi",
+    [switch]$BumpPatch
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Set-Location $repoRoot
+
+$csprojPath = Join-Path $repoRoot "src\NMDRAW\NMDRAW.csproj"
+$csprojXml  = Get-Content $csprojPath -Raw
+
+if ($csprojXml -notmatch "<Version>(\d+\.\d+\.\d+)</Version>") {
+    throw "NMDRAW.csproj icinde <Version>X.Y.Z</Version> bulunamadi."
+}
+$currentVerStr = $Matches[1]
+$parts = $currentVerStr.Split('.') | ForEach-Object { [int]$_ }
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    if ($BumpPatch) {
+        $parts[2] = $parts[2] + 1
+    }
+    $targetVer = "$($parts[0]).$($parts[1]).$($parts[2])"
+} else {
+    $targetVer = $Version.Trim().TrimStart('v', 'V')
+}
+
+if ($targetVer -ne $currentVerStr) {
+    Write-Host "[NMDRAW] Surum guncelleniyor: $currentVerStr -> $targetVer" -ForegroundColor Cyan
+    $csprojXml = [regex]::Replace($csprojXml, "<Version>[^<]+</Version>", "<Version>$targetVer</Version>")
+    $csprojXml = [regex]::Replace($csprojXml, "<AssemblyVersion>[^<]+</AssemblyVersion>", "<AssemblyVersion>$targetVer.0</AssemblyVersion>")
+    $csprojXml = [regex]::Replace($csprojXml, "<FileVersion>[^<]+</FileVersion>", "<FileVersion>$targetVer.0</FileVersion>")
+    [System.IO.File]::WriteAllText($csprojPath, $csprojXml, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# 1. Debug + Release derle
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build.ps1")
+if ($LASTEXITCODE -ne 0) { throw "Derleme basarisiz oldu." }
+
+# 2. Release klasorunu temiz gecici dizine alip NMDRAW-Release.zip olustur
+$releaseBin = Join-Path $repoRoot "src\NMDRAW\bin\Release\net48"
+$packTemp   = Join-Path $env:TEMP "NMDRAW_Pack_$targetVer"
+$zipOut     = Join-Path $env:TEMP "NMDRAW-Release.zip"
+
+if (Test-Path $packTemp) { Remove-Item $packTemp -Recurse -Force }
+if (Test-Path $zipOut)   { Remove-Item $zipOut -Force }
+New-Item -ItemType Directory -Path $packTemp | Out-Null
+
+Get-ChildItem -Path $releaseBin -Recurse | ForEach-Object {
+    if ($_.Name -like "*.old_bak" -or $_.Extension -eq ".pdb") { return }
+    $rel = $_.FullName.Substring($releaseBin.Length).TrimStart('\', '/')
+    $dest = Join-Path $packTemp $rel
+    if ($_.PSIsContainer) {
+        if (!(Test-Path $dest)) { New-Item -ItemType Directory -Path $dest | Out-Null }
+    } else {
+        $destDir = Split-Path -Parent $dest
+        if (!(Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir | Out-Null }
+        Copy-Item $_.FullName $dest -Force
+    }
+}
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory($packTemp, $zipOut, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+Remove-Item $packTemp -Recurse -Force -ErrorAction SilentlyContinue
+
+$sha256 = (Get-FileHash -Path $zipOut -Algorithm SHA256).Hash.ToLowerInvariant()
+$tag    = "v$targetVer"
+$dlUrl  = "https://github.com/mehmethalitay/nmdraw/releases/download/$tag/NMDRAW-Release.zip"
+
+# 3. version.json manifestini yaz
+$manifestObj = [ordered]@{
+    version     = $targetVer
+    publishedAt = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ssK")
+    downloadUrl = $dlUrl
+    sha256      = $sha256
+    notes       = $Notes
+}
+$manifestJson = $manifestObj | ConvertTo-Json -Depth 4
+$manifestPath = Join-Path $repoRoot "version.json"
+[System.IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+
+# 4. Git commit & push + GitHub Release yayinla
+$gitExe = if (Get-Command git -ErrorAction SilentlyContinue) { "git" } else { "$env:LOCALAPPDATA\Programs\MinGit\cmd\git.exe" }
+$ghExe  = if (Get-Command gh -ErrorAction SilentlyContinue)  { "gh" }  else { "$env:LOCALAPPDATA\Programs\gh\bin\gh.exe" }
+
+& $gitExe add -A
+$status = & $gitExe status --porcelain
+if (![string]::IsNullOrWhiteSpace($status)) {
+    & $gitExe commit -m "release: v$targetVer - $Notes"
+}
+& $gitExe push origin main
+if ($LASTEXITCODE -ne 0) { throw "Git push basarisiz oldu." }
+
+# Mevcut ayni tag varsa guncelle, yoksa yeni GitHub Release olustur
+$ErrorActionPreference = "Continue"
+& $ghExe release view $tag >$null 2>&1
+$releaseExists = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = "Stop"
+
+if ($releaseExists) {
+    & $ghExe release upload $tag $zipOut --clobber
+    & $ghExe release edit $tag --title "NMDRAW $tag" --notes $Notes
+} else {
+    & $ghExe release create $tag $zipOut --title "NMDRAW $tag" --notes $Notes
+}
+if ($LASTEXITCODE -ne 0) { throw "GitHub Release olusturma basarisiz oldu." }
+
+Remove-Item $zipOut -Force -ErrorAction SilentlyContinue
+Write-Host "[NMDRAW] CANLI GUNCELLEME YAYINLANDI: $tag (SHA256: $sha256)" -ForegroundColor Green
+Write-Host "  Indirme Adresi: $dlUrl" -ForegroundColor Green

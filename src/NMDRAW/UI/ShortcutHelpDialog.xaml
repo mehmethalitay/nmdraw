@@ -35,8 +35,10 @@
                 <UniformGrid Columns="2">
                     <StackPanel Margin="0,0,12,0">
                         <TextBlock Text="DOSYA &amp; PANO KISAYOLLARI" Foreground="#4ADE80" FontWeight="Bold" FontSize="12" Margin="0,0,0,6"/>
-                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">Ctrl + N          Yeni Çizim
-Ctrl + O          DXF Dosyası Aç
+                        <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">Ctrl + N / T      Yeni Çizim Sekmesi Aç
+Ctrl + W          Aktif Çizim Sekmesini Kapat
+Ctrl + Tab        Çizim Sekmeleri Arası Geçiş
+Ctrl + O          DXF Dosyası Aç (Yeni Sekmede)
 Ctrl + S          Hızlı Kaydet (DXF R2007)
 Ctrl + Shift + S  Farklı Kaydet (DXF R2007)
 Ctrl + P          4K Tam Sığdırılmış Ekran Görüntüsü
@@ -54,7 +56,7 @@ Space / Enter     Onayla / Son Komutu Tekrarla</TextBlock>
                         <TextBlock Text="YARDIMCILAR &amp; HİZALAMA" Foreground="#FACC15" FontWeight="Bold" FontSize="12" Margin="0,12,0,6"/>
                         <TextBlock Foreground="#E5E7EB" FontFamily="Consolas" FontSize="11.5" LineHeight="20" xml:space="preserve">F3                Object Snap (End/Mid/Cen/Int)
 F7                Dinamik 10'luk Grid (0.001 mm)
-F8                Ortho Modu (Yatay/Dikey Kilit)
+F8 / Shift        Tüm Araçlarda Anlık Eksen Kilidi
 F9                Grid Snap (Izgara Yakalama)
 F10               Polar Tracking (45° Işın)
 F11               Object Snap Tracking
@@ -80,7 +82,8 @@ DLI               Linear Dimension (Ölçü)</TextBlock>
 CO / CP           Copy (Çoklu Kopyala)
 RO                Rotate (Döndür)
 MI                Mirror (Aynala)
-SC                Scale (Ölçekle — R: Referans)
+SC                Scale (Ölçekle — Örn: X=140cm / R)
+SCX               Tek Eksende Net Ölçekle (X veya Y)
 O                 Offset (Clipper2 Kontur Ötele)
 TR                Quick Trim (Sürükle-Buda / Shift:Uz)
 EX                Quick Extend (Uzat / Shift:Buda)
