@@ -24,19 +24,6 @@
 
 ---
 
-## Başka Bir Bilgisayarda Geliştirmeye Devam Etme
-
-```powershell
-git clone https://github.com/mehmethalitay/nmdraw.git
-cd nmdraw
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build.ps1
-```
-
-Çalıştırılabilir uygulama:
-- `src\NMDRAW\bin\Release\net48\NMDRAW.exe`
-
----
-
 ## Teknik Altyapı
 - **Platform:** C# / WPF — `.NET Framework 4.8` (Windows 7 SP1 / Windows 10 / Windows 11 uyumlu)
 - **Grafik Motoru:** `SkiaSharp 2.88.8`
