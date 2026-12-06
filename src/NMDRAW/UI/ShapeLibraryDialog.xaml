@@ -1,0 +1,164 @@
+<Window x:Class="NMDRAW.UI.ShapeLibraryDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="NMDRAW — Hazır Şekil Kütüphanesi"
+        Icon="/NMDRAW;component/Assets/nmdraw.ico"
+        Width="860"
+        Height="610"
+        MinWidth="760"
+        MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        Background="#1E1E1E"
+        KeyDown="Window_KeyDown">
+    <Border Padding="14">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Üst Başlık -->
+            <Grid Grid.Row="0" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="/NMDRAW;component/Assets/nmdraw_logo.png"
+                           Width="22"
+                           Height="22"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="HAZIR ŞEKİL KÜTÜPHANESİ (58 KAPALI KONTUR ŞEKİL)"
+                               Foreground="#33CCFF"
+                               FontWeight="Bold"
+                               FontSize="13.5"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock x:Name="LblCountBadge"
+                           Grid.Column="1"
+                           Text="58 şekil hazır • Çift tıklayarak doğrudan yerleştirebilirsiniz"
+                           Foreground="#9CA3AF"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"/>
+            </Grid>
+
+            <!-- Arama ve Kategori Çubuğu -->
+            <Border Grid.Row="1"
+                    Background="#16181D"
+                    BorderBrush="#333842"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="10,7"
+                    Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="210"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Column="0" Text="Kategori:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="CmbCategory" Grid.Column="1" Height="26" VerticalContentAlignment="Center" SelectionChanged="CmbCategory_SelectionChanged"/>
+
+                    <TextBlock Grid.Column="3" Text="Ara:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox x:Name="TxtSearch"
+                             Grid.Column="4"
+                             Height="26"
+                             VerticalContentAlignment="Center"
+                             Style="{StaticResource DarkInputBoxStyle}"
+                             FontFamily="Segoe UI"
+                             ToolTip="Şekil adı veya anahtar kelime yazın (örn: kalp, yıldız, hilal, flanş, ok, lale, çark)"
+                             TextChanged="TxtSearch_TextChanged"/>
+
+                    <Button Grid.Column="5"
+                            Content="✕ Temizle"
+                            Style="{StaticResource CadToolButtonStyle}"
+                            Height="25"
+                            Padding="8,2"
+                            Margin="6,0,0,0"
+                            Click="BtnClearSearch_Click"/>
+                </Grid>
+            </Border>
+
+            <!-- Görsel Şekil Galerisi -->
+            <Border Grid.Row="2"
+                    Background="#14161B"
+                    BorderBrush="#2E323C"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="6">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <WrapPanel x:Name="GalleryWrapPanel" Orientation="Horizontal"/>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Alt Ölçü ve Yerleştirme Çubuğu -->
+            <Border Grid.Row="3"
+                    Background="#16181D"
+                    BorderBrush="#333842"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="10,8"
+                    Margin="0,10,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock x:Name="LblSelectedShape"
+                                   Text="Seçili: Klasik Kalp"
+                                   Foreground="#FACC15"
+                                   FontWeight="Bold"
+                                   FontSize="12"
+                                   VerticalAlignment="Center"
+                                   MinWidth="175"
+                                   Margin="0,0,10,0"/>
+
+                        <TextBlock Text="Genişlik (X):" Foreground="#D1D5DB" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <TextBox x:Name="TxtWidth" Width="68" Height="25" Style="{StaticResource DarkInputBoxStyle}" Text="100" TextChanged="TxtWidth_TextChanged" ToolTip="Genişlik (mm veya cm yazabilirsiniz, örn: 120 veya 15cm)"/>
+
+                        <TextBlock Text="Yükseklik (Y):" Foreground="#D1D5DB" FontSize="11.5" VerticalAlignment="Center" Margin="10,0,5,0"/>
+                        <TextBox x:Name="TxtHeight" Width="68" Height="25" Style="{StaticResource DarkInputBoxStyle}" Text="92" TextChanged="TxtHeight_TextChanged" ToolTip="Yükseklik (mm veya cm yazabilirsiniz)"/>
+
+                        <CheckBox x:Name="ChkKeepAspect"
+                                  Content="Orantıyı Koru"
+                                  Foreground="#93C5FD"
+                                  FontSize="11.5"
+                                  IsChecked="True"
+                                  VerticalAlignment="Center"
+                                  Margin="10,0,10,0"/>
+
+                        <TextBlock Text="Açı (°):" Foreground="#D1D5DB" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <TextBox x:Name="TxtRotation" Width="50" Height="25" Style="{StaticResource DarkInputBoxStyle}" Text="0"/>
+                    </WrapPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="İptal"
+                                Style="{StaticResource CadToolButtonStyle}"
+                                Width="74"
+                                Height="28"
+                                Margin="0,0,6,0"
+                                Click="BtnCancel_Click"/>
+                        <Button x:Name="BtnConfirmPlace"
+                                Content="✦ Tuvale Yerleştir"
+                                Style="{StaticResource CadToolButtonStyle}"
+                                Foreground="#4ADE80"
+                                FontWeight="Bold"
+                                Padding="12,3"
+                                Height="28"
+                                Click="BtnConfirmPlace_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

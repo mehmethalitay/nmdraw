@@ -34,6 +34,52 @@
             <Setter Property="Margin" Value="2,0.5"/>
             <Setter Property="FontSize" Value="11"/>
         </Style>
+
+        <!-- Birleştirilmiş Giriş (Home) Sekmesi Kompakt Büyük Buton Stili (< 1250 px Tam Uyumlu) -->
+        <Style x:Key="RibbonHomeButtonStyle" TargetType="Button" BasedOn="{StaticResource RibbonLargeButtonStyle}">
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="54"/>
+            <Setter Property="Padding" Value="1,3"/>
+            <Setter Property="Margin" Value="0.5,1"/>
+        </Style>
+
+        <!-- Sağ Panel Grup Seçim ListBox Karanlık Satır Stili -->
+        <Style x:Key="DarkSelectionGroupListBoxItemStyle" TargetType="ListBoxItem">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#E5E7EB"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="7,4"/>
+            <Setter Property="Margin" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="ItemBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="#252A34"/>
+                                <Setter TargetName="ItemBd" Property="BorderBrush" Value="#3B82F6"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBd" Property="Background" Value="#1B324B"/>
+                                <Setter TargetName="ItemBd" Property="BorderBrush" Value="#33CCFF"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                                <Setter Property="FontWeight" Value="Bold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid>
@@ -53,359 +99,276 @@
                         Style="{StaticResource AutoCadRibbonTabControlStyle}"
                         SelectionChanged="MainRibbonTabs_SelectionChanged">
 
-                <!-- ==================== SEKME 1: GİRİŞ (HOME) ==================== -->
+                <!-- ==================== SEKME 1: GİRİŞ & KONTUR (TÜM ÇİZİM, DÜZENLEME & KONTUR ARAÇLARI < 1250 px) ==================== -->
                 <TabItem Header="Giriş (Home)" Style="{StaticResource AutoCadRibbonTabItemStyle}" IsSelected="True">
                     <StackPanel Orientation="Horizontal">
 
-                        <!-- GRUP 1: ÇİZİM (DRAW) — Tümü Trim/Offset Stili (48-52 x 56 px) -->
+                        <!-- GRUP 1: ÇİZİM & HAZIR ŞEKİLLER -->
                         <Grid Margin="0,0,1,0">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="56"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnLine" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Çizgi Çiz — Kısayol: L" Click="BtnLine_Click">
+                                <Button x:Name="BtnLine" Style="{StaticResource RibbonHomeButtonStyle}" Width="37" ToolTip="Çizgi Çiz — Kısayol: L" Click="BtnLine_Click">
                                     <StackPanel>
-                                        <TextBlock Text="╱" FontSize="17" Foreground="#33CCFF" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Line" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="╱" FontSize="16" Foreground="#33CCFF" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Line" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnPolyline" Style="{StaticResource RibbonLargeButtonStyle}" Width="52" ToolTip="Birleşik Çizgi (Kapalı Kontur: C) — Kısayol: PL" Click="BtnPolyline_Click">
+                                <Button x:Name="BtnPolyline" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Birleşik Çizgi (Kapalı Kontur: C) — Kısayol: PL" Click="BtnPolyline_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⏢" FontSize="17" Foreground="#4ADE80" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Polyline" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⏢" FontSize="16" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Pline" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnRectangle" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Dikdörtgen Çiz — Kısayol: REC" Click="BtnRectangle_Click">
+                                <Button x:Name="BtnRectangle" Style="{StaticResource RibbonHomeButtonStyle}" Width="37" ToolTip="Dikdörtgen Çiz (1. Köşeye Tıklayıp 200,100 veya 200x100 Yazın) — Kısayol: REC" Click="BtnRectangle_Click">
                                     <StackPanel>
-                                        <TextBlock Text="▭" FontSize="17" Foreground="#60A5FA" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Rect" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="▭" FontSize="16" Foreground="#60A5FA" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Rect" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnCircle" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Çember Çiz — Kısayol: C" Click="BtnCircle_Click">
+                                <Button x:Name="BtnCircle" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Çember Çiz (Yarıçap veya D100 Çap) — Kısayol: C" Click="BtnCircle_Click">
                                     <StackPanel>
-                                        <TextBlock Text="◯" FontSize="17" Foreground="#A78BFA" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Circle" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="◯" FontSize="16" Foreground="#A78BFA" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Circle" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnArc" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="3 Nokta / Merkez Yay — Kısayol: A" Click="BtnArc_Click">
+                                <Button x:Name="BtnArc" Style="{StaticResource RibbonHomeButtonStyle}" Width="36" ToolTip="3 Nokta / Merkez Yay — Kısayol: A" Click="BtnArc_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⌒" FontSize="17" Foreground="#34D399" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Arc" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⌒" FontSize="16" Foreground="#34D399" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Arc" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnText" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Zengin Metin Ekle — Kısayol: T | Düzenle: ED / Çift Tık" Click="BtnText_Click">
+                                <Button x:Name="BtnText" Style="{StaticResource RibbonHomeButtonStyle}" Width="36" ToolTip="Zengin Metin Ekle — Kısayol: T | Düzenle: ED / Çift Tık" Click="BtnText_Click">
                                     <StackPanel>
-                                        <TextBlock Text="A" FontSize="17" FontWeight="Bold" Foreground="#FBBF24" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Text" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="A" FontSize="16" FontWeight="Bold" Foreground="#FBBF24" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Text" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnShapes" Style="{StaticResource RibbonHomeButtonStyle}" Width="43" ToolTip="Hazır Şekil Kütüphanesi (Kalp, Yıldız, Hilal, Ay-Yıldız, Flanş, Ok vb. 58 Kapalı Şekil) — Komut: SEKIL" Click="BtnShapes_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="★" FontSize="16" Foreground="#FACC15" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Şekiller" FontSize="9.5" Foreground="#FACC15" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="ÇİZİM" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="ÇİZİM &amp; ŞEKİLLER" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="4,2"/>
+                        <Rectangle Width="1" Fill="#3E3E42" Margin="3,2"/>
 
-                        <!-- GRUP 2: DÜZENLEME (MODIFY) — Tümü Trim/Offset Stili (48 x 56 px) -->
+                        <!-- GRUP 2: DÜZENLEME (MODIFY) -->
                         <Grid Margin="1,0">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="56"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnTrim" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Anında Quick Trim (Sürükle-Buda | Shift: Extend) — Kısayol: TR" Click="BtnTrim_Click">
+                                <Button x:Name="BtnTrim" Style="{StaticResource RibbonHomeButtonStyle}" Width="37" ToolTip="Anında Quick Trim (Sürükle-Buda | Shift: Extend) — Kısayol: TR" Click="BtnTrim_Click">
                                     <StackPanel>
-                                        <TextBlock Text="✂" FontSize="17" Foreground="#F87171" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Trim" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="✂" FontSize="16" Foreground="#F87171" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Trim" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnExtend" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="En Yakın Sınıra Uzat (Shift: Trim) — Kısayol: EX" Click="BtnExtend_Click">
+                                <Button x:Name="BtnExtend" Style="{StaticResource RibbonHomeButtonStyle}" Width="40" ToolTip="En Yakın Sınıra Uzat (Shift: Trim) — Kısayol: EX" Click="BtnExtend_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⤇" FontSize="17" Foreground="#FB923C" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Extend" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⤇" FontSize="16" Foreground="#FB923C" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Extend" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnOffset" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Paralel Kontur Ötele (Clipper2) — Kısayol: O" Click="BtnOffset_Click">
+                                <Button x:Name="BtnOffset" Style="{StaticResource RibbonHomeButtonStyle}" Width="39" ToolTip="Paralel Kontur Ötele (Clipper2) — Kısayol: O" Click="BtnOffset_Click">
                                     <StackPanel>
-                                        <TextBlock Text="≋" FontSize="17" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Offset" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="≋" FontSize="16" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Offset" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnFillet" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Köşe Kapat (R=0) / Yuvarlat — Kısayol: F" Click="BtnFillet_Click">
+                                <Button x:Name="BtnFillet" Style="{StaticResource RibbonHomeButtonStyle}" Width="37" ToolTip="Köşe Kapat (R=0) / Yuvarlat (Line, Arc ve Pedit/Polyline Tam Destekli) — Kısayol: F" Click="BtnFillet_Click">
                                     <StackPanel>
-                                        <TextBlock Text="╭" FontSize="17" Foreground="#C084FC" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Fillet" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="╭" FontSize="16" Foreground="#C084FC" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Fillet" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnMove" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Taşı — Kısayol: M (F8/Shift: Eksen Kilidi)" Click="BtnMove_Click">
+                                <Button x:Name="BtnMove" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Taşı — Kısayol: M (F8/Shift: Eksen Kilidi)" Click="BtnMove_Click">
                                     <StackPanel>
-                                        <TextBlock Text="✥" FontSize="17" Foreground="#E5E7EB" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Move" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="✥" FontSize="16" Foreground="#E5E7EB" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Move" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnCopyRibbon" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Çoklu Kopyala — Kısayol: CO" Click="BtnCopy_Click">
+                                <Button x:Name="BtnCopyRibbon" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Çoklu Kopyala — Kısayol: CO" Click="BtnCopy_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⧉" FontSize="17" Foreground="#93C5FD" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Copy" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⧉" FontSize="16" Foreground="#93C5FD" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Copy" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnRotate" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Döndür — Kısayol: RO (F8/Shift: Anlık 90° Eksen Kilidi)" Click="BtnRotate_Click">
+                                <Button x:Name="BtnRotate" Style="{StaticResource RibbonHomeButtonStyle}" Width="39" ToolTip="Döndür — Kısayol: RO (F8/Shift: Anlık 90° Eksen Kilidi)" Click="BtnRotate_Click">
                                     <StackPanel>
-                                        <TextBlock Text="↻" FontSize="17" Foreground="#67E8F9" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Rotate" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="↻" FontSize="16" Foreground="#67E8F9" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Rotate" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnMirror" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Aynala — Kısayol: MI (F8/Shift: Anlık 90° Eksen Kilidi)" Click="BtnMirror_Click">
+                                <Button x:Name="BtnMirror" Style="{StaticResource RibbonHomeButtonStyle}" Width="39" ToolTip="Aynala — Kısayol: MI (F8/Shift: Anlık 90° Eksen Kilidi)" Click="BtnMirror_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⧎" FontSize="17" Foreground="#A5B4FC" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Mirror" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⧎" FontSize="16" Foreground="#A5B4FC" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Mirror" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnScale" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Orantılı veya Net Hedef Boyuta Ölçekle (Örn: X=140cm) — Kısayol: SC" Click="BtnScale_Click">
+                                <Button x:Name="BtnScale" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Orantılı veya Net Hedef Boyuta Ölçekle (Örn: X=140cm) — Kısayol: SC" Click="BtnScale_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⤢" FontSize="17" Foreground="#FACC15" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Scale" FontSize="10.5" Foreground="#FACC15" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⤢" FontSize="16" Foreground="#FACC15" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Scale" FontSize="9.8" Foreground="#FACC15" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnSingleAxisScale" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Tek Eksende Net Ölçekle (Yalnız X veya Y Ekseni) — Kısayol: SCX" Click="BtnSingleAxisScale_Click">
+                                <Button x:Name="BtnSingleAxisScale" Style="{StaticResource RibbonHomeButtonStyle}" Width="36" ToolTip="Tek Eksende Net Ölçekle (Yalnız X veya Y Ekseni) — Kısayol: SCX" Click="BtnSingleAxisScale_Click">
                                     <StackPanel>
-                                        <TextBlock Text="↔" FontSize="17" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="SCX" FontSize="10.5" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="↔" FontSize="16" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="SCX" FontSize="9.8" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnArray" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Canlı Önizlemeli Çoğaltma — Kısayol: AR" Click="BtnArray_Click">
+                                <Button x:Name="BtnArray" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Canlı Önizlemeli Çoğaltma — Kısayol: AR" Click="BtnArray_Click">
                                     <StackPanel>
-                                        <TextBlock Text="⊞" FontSize="17" Foreground="#4ADE80" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Array" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="⊞" FontSize="16" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Array" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
                             <TextBlock Grid.Row="1" Text="DÜZENLEME" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="4,2"/>
+                        <Rectangle Width="1" Fill="#3E3E42" Margin="3,2"/>
 
-                        <!-- GRUP 3: ÖLÇÜ & KATMAN -->
+                        <!-- GRUP 3: ÖLÇÜ, KONTUR, MHA, DİZİLİM & VEKTÖR ARAÇLARI -->
                         <Grid Margin="1,0,0,0">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="56"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnDimension" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Doğrusal Ölçülendirme — Kısayol: DLI" Click="BtnDimension_Click">
+                                <Button x:Name="BtnDimension" Style="{StaticResource RibbonHomeButtonStyle}" Width="36" ToolTip="Doğrusal Ölçülendirme — Kısayol: DLI" Click="BtnDimension_Click">
                                     <StackPanel>
-                                        <TextBlock Text="↔" FontSize="17" Foreground="#FACC15" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Dim" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="↔" FontSize="16" Foreground="#FACC15" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Dim" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnMatchProp" Style="{StaticResource RibbonLargeButtonStyle}" Width="48" ToolTip="Özellik Eşleştir (Fırça) — Kısayol: MA" Click="BtnMatchProp_Click">
+                                <Button x:Name="BtnMatchProp" Style="{StaticResource RibbonHomeButtonStyle}" Width="39" ToolTip="Özellik Eşleştir (Fırça) — Kısayol: MA" Click="BtnMatchProp_Click">
                                     <StackPanel>
-                                        <TextBlock Text="🖌" FontSize="16" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Match" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                        <TextBlock Text="🖌" FontSize="15" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Match" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <StackPanel VerticalAlignment="Center" Width="116" Margin="3,0,0,0">
-                                    <ComboBox x:Name="ActiveLayerCombo" Height="26" Margin="0,1" ToolTip="Aktif Çizim Katmanı" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLayerCombo_SelectionChanged"/>
-                                    <ComboBox x:Name="ActiveColorCombo" Height="26" Margin="0,1" ToolTip="Hızlı AutoCAD ACI Renk Seçici" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveColorCombo_SelectionChanged"/>
-                                </StackPanel>
+                                <Button x:Name="BtnMha" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="MHA Kanal Aracı (MHAY_KESIM, 0.001 mm) — Komut: MHA" Click="BtnMha_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="╫" FontSize="16" Foreground="#FF453A" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="MHA" FontSize="9.8" FontWeight="Bold" Foreground="#FCA5A5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnPeditJoin" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Çizgi ve Yayları Tek Konturda Birleştir — Kısayol: PE" Click="BtnPeditJoin_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="⛓" FontSize="16" Foreground="#4ADE80" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Pedit" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnExplode" Style="{StaticResource RibbonHomeButtonStyle}" Width="43" ToolTip="Birleşik Poligon veya Ölçüyü Parçalara Ayır — Kısayol: X" Click="BtnExplode_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="❖" FontSize="16" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Explode" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnOverkill" Style="{StaticResource RibbonHomeButtonStyle}" Width="43" ToolTip="Üst Üste Binen ve Kolineer Çizgileri Temizle — Kısayol: OVERKILL" Click="BtnOverkill_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="🧹" FontSize="16" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Overkill" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnContourCheck" Style="{StaticResource RibbonHomeButtonStyle}" Width="41" ToolTip="Açık Kontur Uçlarını (0.001 mm Aralıklar Dahil) ve Kesişimleri İşaretle — Komut: KONTUR" Click="BtnContourCheck_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="◎" FontSize="16" Foreground="#FBBF24" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Kontur" FontSize="9.5" Foreground="#FBBF24" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnBreak" Style="{StaticResource RibbonHomeButtonStyle}" Width="38" ToolTip="Seçili Nesneyi Tek Noktadan Böl — Kısayol: BR" Click="BtnBreakAtPoint_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="✂" FontSize="16" Foreground="#FACC15" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Break" FontSize="9.8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnTextExplode" Style="{StaticResource RibbonHomeButtonStyle}" Width="41" ToolTip="Yazıyı Vektör Poligon Konturlarına Dönüştür — Kısayol: TXTEXP" Click="BtnTextExplode_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="🅰" FontSize="16" Foreground="#F87171" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="TxtExp" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnNest" Style="{StaticResource RibbonHomeButtonStyle}" Width="41" ToolTip="Seçili Şekilden Belirtilen Alanda Maksimum Kaç Adet Çıkacağını Hesapla ve İç İçe Yerleştir — Kısayol: NEST" Click="BtnNest_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="⊞" FontSize="16" Foreground="#4ADE80" FontWeight="Bold" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Dizilim" FontSize="9.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+
+                                <Button x:Name="BtnConvertImage" Style="{StaticResource RibbonHomeButtonStyle}" Width="43" ToolTip="PNG/JPG Görsel İçe Aktar (Altlık Olarak Çiz veya Otomatik DXF Vektör Kontura Dönüştür) — Komut: IMG2DXF" Click="BtnConvertImage_Click">
+                                    <StackPanel>
+                                        <TextBlock Text="🖼⚡" FontSize="14" Foreground="#38BDF8" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="Görsel" FontSize="9.5" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="ÖLÇÜ &amp; ÖZELLİK" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="ÖLÇÜ, KONTUR &amp; ARAÇLAR" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                     </StackPanel>
                 </TabItem>
 
-                <!-- ==================== SEKME 2: KONTUR & ARAÇLAR ==================== -->
-                <TabItem Header="Kontur &amp; Araçlar" Style="{StaticResource AutoCadRibbonTabItemStyle}">
-                    <StackPanel Orientation="Horizontal">
-
-                        <!-- GRUP 1: EVRENSEL MHA KÖPRÜ / KANAL ARACI -->
-                        <Grid Margin="0,0,2,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnMha" Style="{StaticResource RibbonLargeButtonStyle}" Width="52" ToolTip="MHA Kanal Aracı (MHAY_KESIM) — Komut: MHA" Click="BtnMha_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="╫" FontSize="17" Foreground="#FF453A" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="MHA" FontSize="10.5" FontWeight="Bold" Foreground="#FCA5A5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <StackPanel VerticalAlignment="Center" Width="126" Margin="4,0,0,0">
-                                    <Grid Margin="0,0,0,1">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Boy (mm):" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center"/>
-                                        <TextBox x:Name="TxtMhaLen" Grid.Column="1" Text="45.0" Height="18" Padding="4,0" FontSize="11" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Köprü Boyu (mm)" TextChanged="TxtMhaLen_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
-                                    </Grid>
-                                    <Grid Margin="0,0,0,1">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="62"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Aralık:" Foreground="#9CA3AF" FontSize="10.5" VerticalAlignment="Center"/>
-                                        <TextBox x:Name="TxtMhaGap" Grid.Column="1" Text="0.001" Height="18" Padding="4,0" FontSize="11" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Kanal Aralığı (mm)" TextChanged="TxtMhaGap_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
-                                    </Grid>
-                                    <Button x:Name="BtnMhaDir" Style="{StaticResource RibbonCompactRowButtonStyle}" Height="18" Margin="0" HorizontalContentAlignment="Center" Content="↕ Yön: Dikey" Foreground="#38BDF8" ToolTip="MHA Kanal Yönünü Değiştir (Dikey / Yatay)" Click="BtnMhaDirectionToggle_Click"/>
-                                </StackPanel>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="MHA (0.001 mm)" Style="{StaticResource RibbonGroupHeaderStyle}"/>
-                        </Grid>
-
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
-
-                        <!-- GRUP 2: KONTUR BİRLEŞTİRME & TEMİZLİK — Trim/Offset Stili (54 x 56 px) -->
-                        <Grid Margin="2,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnPeditJoin" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Çizgi ve Yayları Tek Konturda Birleştir — Kısayol: PE" Click="BtnPeditJoin_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="⛓" FontSize="17" Foreground="#4ADE80" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Pedit" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <Button x:Name="BtnExplode" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Birleşik Poligon veya Ölçüyü Parçalara Ayır — Kısayol: X" Click="BtnExplode_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="❖" FontSize="17" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Explode" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <Button x:Name="BtnOverkill" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Üst Üste Binen ve Kolineer Çizgileri Temizle — Kısayol: OVERKILL" Click="BtnOverkill_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="🧹" FontSize="17" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Overkill" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <Button x:Name="BtnContourCheck" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Açık Kontur Uçlarını (0.001 mm Aralıklar Dahil) ve Kesişimleri İşaretle — Komut: KONTUR" Click="BtnContourCheck_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="◎" FontSize="17" Foreground="#FBBF24" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Kontur" FontSize="10.5" Foreground="#FBBF24" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="KONTUR &amp; TEMİZLİK" Style="{StaticResource RibbonGroupHeaderStyle}"/>
-                        </Grid>
-
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
-
-                        <!-- GRUP 3: BÖLME & VEKTÖR METİN — Trim/Offset Stili -->
-                        <Grid Margin="2,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnBreak" Style="{StaticResource RibbonLargeButtonStyle}" Width="54" ToolTip="Seçili Nesneyi Tek Noktadan Böl — Kısayol: BR" Click="BtnBreakAtPoint_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="✂" FontSize="17" Foreground="#FACC15" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Break" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-
-                                <Button x:Name="BtnTextExplode" Style="{StaticResource RibbonLargeButtonStyle}" Width="58" ToolTip="Yazıyı Vektör Poligon Konturlarına Dönüştür — Kısayol: TXTEXP" Click="BtnTextExplode_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="🅰" FontSize="17" Foreground="#F87171" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Text Exp" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="BÖLME &amp; VEKTÖR YAZI" Style="{StaticResource RibbonGroupHeaderStyle}"/>
-                        </Grid>
-
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
-
-                        <!-- GRUP 4: AKILLI DİZİLİM (NEST) — Trim/Offset Stili -->
-                        <Grid Margin="2,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnNest" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Seçili Şekilden Belirtilen Alanda Maksimum Kaç Adet Çıkacağını Hesapla ve İç İçe Yerleştir — Kısayol: NEST" Click="BtnNest_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="⊞" FontSize="17" Foreground="#4ADE80" FontWeight="Bold" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Dizilim" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="DİZİLİM" Style="{StaticResource RibbonGroupHeaderStyle}"/>
-                        </Grid>
-
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
-
-                        <!-- GRUP 5: GÖRSEL İÇE AKTAR & DXF VEKTÖRE DÖNÜŞTÜR -->
-                        <Grid Margin="2,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnConvertImage" Style="{StaticResource RibbonLargeButtonStyle}" Width="66" ToolTip="PNG/JPG Görsel İçe Aktar (Altlık Olarak Çiz veya Otomatik DXF Vektör Kontura Dönüştür) — Komut: IMG2DXF" Click="BtnConvertImage_Click">
-                                    <StackPanel>
-                                        <TextBlock Text="🖼⚡" FontSize="15" Foreground="#38BDF8" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Görsel→DXF" FontSize="10" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="GÖRSEL &amp; VEKTÖR" Style="{StaticResource RibbonGroupHeaderStyle}"/>
-                        </Grid>
-
-                    </StackPanel>
-                </TabItem>
-
-                <!-- ==================== SEKME 3: GÖRÜNÜM & YARDIMCILAR ==================== -->
+                <!-- ==================== SEKME 2: GÖRÜNÜM & PROFİL ==================== -->
                 <TabItem Header="Görünüm &amp; Yardımcılar" Style="{StaticResource AutoCadRibbonTabItemStyle}">
                     <StackPanel Orientation="Horizontal">
 
-                        <!-- GRUP 1: KAMERA & 4K GÖRÜNTÜ — Trim/Offset Stili (56 x 56 px) -->
+                        <!-- GRUP 1: KAMERA & 4K GÖRÜNTÜ -->
                         <Grid Margin="0,0,2,0">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="56"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnViewZoomExtents" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Tüm Çizimi Ekrana Sığdır — Kısayol: ZE / Orta Tuş Çift Tık" Click="BtnZoomExtents_Click">
+                                <Button x:Name="BtnViewZoomExtents" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" Height="54" ToolTip="Tüm Çizimi Ekrana Sığdır — Kısayol: ZE / Orta Tuş Çift Tık" Click="BtnZoomExtents_Click">
                                     <StackPanel>
                                         <TextBlock Text="⊞" FontSize="17" Foreground="#33CCFF" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Sığdır" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnViewZoomSelected" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Seçili Nesnelere Odaklan — Kısayol: ZS" Click="BtnZoomSelection_Click">
+                                <Button x:Name="BtnViewZoomSelected" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" Height="54" ToolTip="Seçili Nesnelere Odaklan — Kısayol: ZS" Click="BtnZoomSelection_Click">
                                     <StackPanel>
                                         <TextBlock Text="⌖" FontSize="17" Foreground="#4ADE80" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Odakla" FontSize="10.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnViewScreenshot" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Çizim Alanının Tam Ekrana Sığmış 4K Yüksek Çözünürlüklü Görüntüsünü Kaydet ve Panoya Kopyala — Kısayol: PNG / Ctrl+P" Click="BtnScreenshot_Click">
+                                <Button x:Name="BtnViewScreenshot" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" Height="54" ToolTip="Çizim Alanının Tam Ekrana Sığmış 4K Yüksek Çözünürlüklü Görüntüsünü Kaydet ve Panoya Kopyala — Kısayol: PNG / Ctrl+P" Click="BtnScreenshot_Click">
                                     <StackPanel>
                                         <TextBlock Text="📷" FontSize="17" Foreground="#38BDF8" HorizontalAlignment="Center"/>
                                         <TextBlock Text="4K PNG" FontSize="10.5" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -417,60 +380,45 @@
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
 
-                        <!-- GRUP 2: AKTİF ÇİZGİ TİPİ -->
+                        <!-- GRUP 2: PROFİL, DİZİLİM, FILLET & SABİT ÖLÇÜ STİLİ -->
                         <Grid Margin="2,0">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" VerticalAlignment="Center" Width="120">
-                                <TextBlock Text="Aktif Çizgi Tipi:" Foreground="#9CA3AF" FontSize="10.5" Margin="1,0,0,3"/>
-                                <ComboBox x:Name="ActiveLineTypeCombo" Height="26" ToolTip="Aktif Çizgi Tipi" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLineTypeCombo_SelectionChanged"/>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="ÇİZGİ STİLİ" Style="{StaticResource RibbonGroupHeaderStyle}"/>
-                        </Grid>
-
-                        <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
-
-                        <!-- GRUP 3: PROFİL, SABİT ÖLÇÜ STİLİ & SİSTEM -->
-                        <Grid Margin="2,0">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="56"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <StackPanel VerticalAlignment="Center" Width="136" Margin="0,0,4,0">
+                                <StackPanel VerticalAlignment="Center" Width="150" Margin="0,0,4,0">
                                     <TextBlock Text="Aktif Kullanıcı Profili:" Foreground="#9CA3AF" FontSize="10.5" Margin="1,0,0,3"/>
-                                    <ComboBox x:Name="ActiveProfileCombo" Height="26" ToolTip="Kayıtlı Kullanıcı ve Ölçü Profilleri Arasında Geçiş Yap" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveProfileCombo_SelectionChanged"/>
+                                    <ComboBox x:Name="ActiveProfileCombo" Height="26" ToolTip="Kayıtlı Kullanıcı Profilleri Arasında Geçiş Yap" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveProfileCombo_SelectionChanged"/>
                                 </StackPanel>
 
-                                <Button x:Name="BtnProfileSettings" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Kullanıcı Profili, Sabit Dimension (Ölçü) Stili ve Araç Varsayılanları — Komut: PROFIL / DIMSTYLE" Click="BtnProfileSettings_Click">
+                                <Button x:Name="BtnProfileSettings" Style="{StaticResource RibbonLargeButtonStyle}" Width="62" Height="54" ToolTip="Kullanıcı Profili: Ölçülendirme (Dimension), Dizilim (NEST), Fillet ve Araç Varsayılanları — Komut: PROFIL" Click="BtnProfileSettings_Click">
                                     <StackPanel>
                                         <TextBlock Text="⚙" FontSize="17" Foreground="#4ADE80" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Profil" FontSize="10.5" Foreground="#4ADE80" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Grid.Row="1" Text="PROFİL &amp; SABİT ÖLÇÜ" Style="{StaticResource RibbonGroupHeaderStyle}"/>
+                            <TextBlock Grid.Row="1" Text="PROFİL (ÖLÇÜ, DİZİLİM &amp; FILLET)" Style="{StaticResource RibbonGroupHeaderStyle}"/>
                         </Grid>
 
                         <Rectangle Width="1" Fill="#3E3E42" Margin="6,2"/>
 
-                        <!-- GRUP 4: WINDOWS VARSAYILAN DXF & KISAYOL REHBERİ — Trim/Offset Stili -->
+                        <!-- GRUP 3: WINDOWS VARSAYILAN DXF & KISAYOL REHBERİ -->
                         <Grid Margin="2,0">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="58"/>
+                                <RowDefinition Height="56"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnSetDefaultDxf" Style="{StaticResource RibbonLargeButtonStyle}" Width="58" ToolTip="Windows'ta .dxf Dosyaları Çift Tıklandığında Doğrudan NMDRAW İle Açılmasını Sağla" Click="BtnSetDefaultDxf_Click">
+                                <Button x:Name="BtnSetDefaultDxf" Style="{StaticResource RibbonLargeButtonStyle}" Width="58" Height="54" ToolTip="Windows'ta .dxf Dosyaları Çift Tıklandığında Doğrudan NMDRAW İle Açılmasını Sağla" Click="BtnSetDefaultDxf_Click">
                                     <StackPanel>
                                         <TextBlock x:Name="TxtDefaultDxfIcon" Text="📌" FontSize="17" Foreground="#FACC15" HorizontalAlignment="Center"/>
                                         <TextBlock x:Name="TxtDefaultDxfLabel" Text=".DXF Ata" FontSize="10.5" Foreground="#FACC15" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnViewHelp" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" ToolTip="Tüm Klavye Kısayolları ve Komut Rehberi (F1)" Click="BtnHelp_Click">
+                                <Button x:Name="BtnViewHelp" Style="{StaticResource RibbonLargeButtonStyle}" Width="56" Height="54" ToolTip="Tüm Klavye Kısayolları ve Komut Rehberi (F1)" Click="BtnHelp_Click">
                                     <StackPanel>
                                         <TextBlock Text="❓" FontSize="17" Foreground="#38BDF8" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Rehber" FontSize="10.5" Foreground="#38BDF8" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -663,10 +611,108 @@
             </StackPanel>
         </Border>
 
-        <!-- 2D. ÇOKLU ÇALIŞMA ALANI SEKMELERİ ÇUBUĞU (AUTOCAD TARZI DRAWING TABS) -->
+        <!-- 2C-2. CANLI DİKDÖRTGEN (RECTANG — REC) DOĞRUDAN ÖLÇÜ ÇUBUĞU -->
+        <Border x:Name="RectContextBar"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="#182230"
+                BorderBrush="#60A5FA"
+                BorderThickness="0,0,0,1.5"
+                Padding="10,5"
+                PreviewKeyDown="RectContextBar_PreviewKeyDown">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="▭ DİKDÖRTGEN (REC):" Foreground="#60A5FA" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                <CheckBox x:Name="ChkRectFixedStamp"
+                          Content="Doğrudan Ölçüyle Tıkla-Çiz"
+                          Foreground="#FACC15"
+                          FontWeight="SemiBold"
+                          VerticalAlignment="Center"
+                          Margin="0,0,10,0"
+                          Click="ChkRectFixedStamp_Click"/>
+
+                <TextBlock Text="En X (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                <TextBox x:Name="TxtRectWidth" Width="64" Text="100" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarInput_TextChanged" ToolTip="Dikdörtgen Eni (mm veya cm yazabilirsiniz)"/>
+
+                <TextBlock Text="Boy Y (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                <TextBox x:Name="TxtRectHeight" Width="64" Text="50" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarInput_TextChanged" ToolTip="Dikdörtgen Boyu (mm veya cm yazabilirsiniz)"/>
+
+                <TextBlock Text="Köşe R:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                <TextBox x:Name="TxtRectRadius" Width="48" Text="0" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarRadius_TextChanged" ToolTip="Köşe Yuvarlatma Yarıçapı (0 = Keskin Köşe)"/>
+
+                <TextBlock Text="• İpucu: 1. köşeye tıklayıp doğrudan 200,100 veya 200x100 yazıp Enter'a basabilirsiniz"
+                           Foreground="#93C5FD"
+                           FontSize="11"
+                           VerticalAlignment="Center"
+                           Margin="12,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 2C-3. CANLI FILLET (F) YARIÇAP VE PEDIT KÖŞE ÇUBUĞU -->
+        <Border x:Name="FilletContextBar"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="#211A2B"
+                BorderBrush="#C084FC"
+                BorderThickness="0,0,0,1.5"
+                Padding="10,5"
+                PreviewKeyDown="FilletContextBar_PreviewKeyDown">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="╭ FILLET:" Foreground="#C084FC" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                <TextBlock Text="Yarıçap R (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <TextBox x:Name="TxtFilletRadius" Width="68" Text="0" Style="{StaticResource DarkInputBoxStyle}" TextChanged="TxtFilletRadius_TextChanged" ToolTip="Köşe Yuvarlatma Yarıçapı (0 = Keskin Birleştirme)"/>
+
+                <Button Content="R = 0 (Keskin)" Style="{StaticResource CadToolButtonStyle}" Foreground="#FACC15" Padding="8,2" Margin="8,0,0,0" Click="BtnFilletSetZero_Click"/>
+
+                <Button x:Name="BtnFilletPolyAll"
+                        Content="⛓ Tüm Polyline Köşeleri (P)"
+                        Style="{StaticResource CadToolButtonStyle}"
+                        Foreground="#4ADE80"
+                        Padding="8,2"
+                        Margin="6,0,0,0"
+                        ToolTip="Aktif edildiğinde tıklanan Pedit/Polyline nesnesinin tüm köşelerini tek tıkla yuvarlatır"
+                        Click="BtnFilletPolyAll_Click"/>
+
+                <TextBlock Text="• Line, Arc ve Pedit (Polyline) kenarlarında çalışır (Shift+Tık: Anlık R=0)"
+                           Foreground="#D8B4FE"
+                           FontSize="11"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 2C-4. CANLI MHA KANAL ARACI (0.001 mm) AYAR ÇUBUĞU -->
+        <Border x:Name="MhaContextBar"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="#291818"
+                BorderBrush="#FF453A"
+                BorderThickness="0,0,0,1.5"
+                Padding="10,5">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="╫ MHA KANAL (0.001 mm):" Foreground="#FCA5A5" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+
+                <TextBlock Text="Köprü Boyu (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <TextBox x:Name="TxtMhaLen" Width="64" Text="45.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Köprü Boyu (mm)" TextChanged="TxtMhaLen_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
+
+                <TextBlock Text="Kanal Aralığı (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="10,0,5,0"/>
+                <TextBox x:Name="TxtMhaGap" Width="68" Text="0.001" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Kanal Aralığı (mm)" TextChanged="TxtMhaGap_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
+
+                <Button x:Name="BtnMhaDir" Style="{StaticResource CadToolButtonStyle}" Padding="10,2" Margin="10,0,0,0" Content="↕ Yön: Dikey" Foreground="#38BDF8" ToolTip="MHA Kanal Yönünü Değiştir (Tab tuşu ile de değişir)" Click="BtnMhaDirectionToggle_Click"/>
+
+                <TextBlock Text="• Tab tuşu ile Dikey / Yatay yönü anlık değiştirebilirsiniz"
+                           Foreground="#9CA3AF"
+                           FontSize="11"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 2D. ÇOKLU ÇALIŞMA ALANI SEKMELERİ VE SABİT KATMAN / RENK / ÇİZGİ TİPİ ÇUBUĞU -->
         <Border x:Name="WorkspaceTabBar"
                 Grid.Row="2"
-                Height="28"
+                Height="30"
                 Background="#17191E"
                 BorderBrush="#2E323C"
                 BorderThickness="0,0,0,1"
@@ -689,6 +735,18 @@
                             Foreground="#33CCFF"
                             ToolTip="Yeni Çalışma Alanı Sekmesi Aç (Ctrl+T / Ctrl+N)"
                             Click="BtnNewTab_Click"/>
+                </StackPanel>
+
+                <!-- Sağ Taraf: Her Sekmede Sabit Görünür Aktif Katman, Renk ve Çizgi Stili -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,1">
+                    <TextBlock Text="Katman:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <ComboBox x:Name="ActiveLayerCombo" Width="114" Height="23" ToolTip="Aktif Çizim Katmanı" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLayerCombo_SelectionChanged"/>
+
+                    <TextBlock Text="Renk:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                    <ComboBox x:Name="ActiveColorCombo" Width="114" Height="23" ToolTip="Hızlı AutoCAD ACI Renk Seçici" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveColorCombo_SelectionChanged"/>
+
+                    <TextBlock Text="Çizgi:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                    <ComboBox x:Name="ActiveLineTypeCombo" Width="98" Height="23" ToolTip="Aktif Çizgi Tipi" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLineTypeCombo_SelectionChanged"/>
                 </StackPanel>
             </Grid>
         </Border>
@@ -802,15 +860,31 @@
                                            FontSize="12"/>
                             </Border>
 
-                            <!-- Karışık Çoklu Seçimde Nesne Türü Filtresi (Örn: Tümü / DIMENSION (4) / LINE (8)) -->
-                            <Grid x:Name="PropTypeFilterRow" Visibility="Collapsed" Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="92"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Tür Filtresi:" Foreground="#33CCFF" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
-                                <ComboBox x:Name="PropTypeFilterCombo" Grid.Column="1" Height="25" Focusable="False" ToolTip="Çoklu seçimde belirli bir nesne türünün (örn. yalnızca Dimension veya Line) özelliklerini topluca düzenleyin" SelectionChanged="PropTypeFilterCombo_SelectionChanged"/>
-                            </Grid>
+                            <!-- Seçili Çizgi ve Nesnelerin Gruplandırılmış Listesi (Örn: 47 Seçili • 13 Line • 3 Arc • 4 Circle) -->
+                            <Border x:Name="SelectionGroupBorder"
+                                    Visibility="Collapsed"
+                                    Background="#14161A"
+                                    BorderBrush="#2E3644"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="4"
+                                    Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="SEÇİLİ NESNE GRUPLARI (TIKLA → EKRANDA SEÇ)"
+                                               Foreground="#38BDF8"
+                                               FontSize="9.8"
+                                               FontWeight="Bold"
+                                               Margin="4,2,4,4"/>
+                                    <ListBox x:Name="SelectionGroupListBox"
+                                             Background="#181B21"
+                                             BorderThickness="0"
+                                             MaxHeight="152"
+                                             Focusable="False"
+                                             ItemContainerStyle="{StaticResource DarkSelectionGroupListBoxItemStyle}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             SelectionChanged="SelectionGroupListBox_SelectionChanged"/>
+                                </StackPanel>
+                            </Border>
 
                             <StackPanel x:Name="PropCommonPanel" Visibility="Collapsed" Margin="0,0,0,8">
                                 <Grid Margin="0,2">

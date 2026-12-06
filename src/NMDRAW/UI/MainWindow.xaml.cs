@@ -56,6 +56,8 @@ namespace NMDRAW.UI
         private ArrayTool _activeArrayTool;
         private NestingTool _activeNestingTool;
         private ScaleTool _activeScaleTool;
+        private RectangleTool _activeRectTool;
+        private FilletTool _activeFilletTool;
         private string _lastCommandAlias = "L";
 
         private bool _isPanning;
@@ -70,13 +72,17 @@ namespace NMDRAW.UI
         private bool _suppressArrayBarEvents;
         private bool _suppressNestingBarEvents;
         private bool _suppressScaleBarEvents;
+        private bool _suppressRectBarEvents;
+        private bool _suppressFilletBarEvents;
         private bool _suppressMhaEvents;
         private bool _suppressProfileEvents;
         private bool _isUiInitialized;
         private bool _isRightPanelCollapsed;
         private bool _isApplyingInlinePropertyEdit;
+        private bool _isApplyingSelectionGroupClick;
 
-        // Çoklu seçim tür filtresi ("ALL" veya EntityTypeName: "DIMENSION", "LINE", "CIRCLE" vb.)
+        // Çoklu seçim grup listesi anlık görüntüsü ve aktif grup ("ALL" veya "LINE", "CIRCLE", "ARC" vb.)
+        private readonly List<CadEntity> _selectionGroupSnapshot = new List<CadEntity>();
         private string _activePropertyTypeFilter = "ALL";
         private ComboBox _propDimPrecisionCombo;
 
@@ -200,6 +206,7 @@ namespace NMDRAW.UI
                 HideGripMiniMenu();
                 if (_activeTool == _selectionTool)
                     _selectionTool.RefreshGrips();
+                PruneSelectionGroupSnapshotAfterDocChange();
                 UpdateUndoRedoButtons();
                 UpdateDocumentSummary();
                 UpdateSelectionStatusSummary();
@@ -219,8 +226,8 @@ namespace NMDRAW.UI
 
                 if (_isApplyingInlinePropertyEdit && _panelBoundEntity != null)
                     SyncPropertyControlsFromEntity(_panelBoundEntity);
-                else if (!_isApplyingInlinePropertyEdit)
-                    RefreshPropertiesPanel();
+                else if (!_isApplyingInlinePropertyEdit && !_isApplyingSelectionGroupClick)
+                    RefreshPropertiesPanel(preserveTypeFilter: false);
 
                 UpdateSelectionStatusSummary();
                 SkiaCanvas.InvalidateVisual();
@@ -1082,6 +1089,7 @@ namespace NMDRAW.UI
                 _activeNestingTool.EdgeMargin = Math.Min(5000.0, mg);
 
             _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
         }
 
         private void NestingRot_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1092,6 +1100,7 @@ namespace NMDRAW.UI
                 : idx == 2 ? NestRotationMode.FixedZeroOnly
                 : NestRotationMode.AllAnglesInterlock;
             _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
             CanvasHost.Focus();
         }
 
@@ -1100,6 +1109,7 @@ namespace NMDRAW.UI
             if (_suppressNestingBarEvents || _activeNestingTool == null) return;
             _activeNestingTool.CreateSheetBorder = ChkNestBorder.IsChecked == true;
             _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
             CanvasHost.Focus();
         }
 
@@ -1261,6 +1271,158 @@ namespace NMDRAW.UI
 
         #endregion
 
+        #region Modalsız Canlı Dikdörtgen (REC) ve Fillet (F) Çubukları
+
+        private void AttachInteractiveRectBar(RectangleTool tool)
+        {
+            _activeRectTool = tool;
+            SyncRectBarFromTool();
+            RectContextBar.Visibility = Visibility.Visible;
+        }
+
+        private void DetachInteractiveRectBar()
+        {
+            _activeRectTool = null;
+            RectContextBar.Visibility = Visibility.Collapsed;
+        }
+
+        private void SyncRectBarFromTool()
+        {
+            if (_activeRectTool == null) return;
+            _suppressRectBarEvents = true;
+            ChkRectFixedStamp.IsChecked = _activeRectTool.UseFixedSizeStamp;
+            if (!TxtRectWidth.IsKeyboardFocused)
+                TxtRectWidth.Text = _activeRectTool.FixedWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
+            if (!TxtRectHeight.IsKeyboardFocused)
+                TxtRectHeight.Text = _activeRectTool.FixedHeightMm.ToString("0.##", CultureInfo.InvariantCulture);
+            if (!TxtRectRadius.IsKeyboardFocused)
+                TxtRectRadius.Text = _activeRectTool.CornerRadiusMm.ToString("0.##", CultureInfo.InvariantCulture);
+            _suppressRectBarEvents = false;
+        }
+
+        private void ChkRectFixedStamp_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressRectBarEvents || _activeRectTool == null) return;
+            _activeRectTool.UseFixedSizeStamp = ChkRectFixedStamp.IsChecked == true;
+            CanvasHost.Focus();
+        }
+
+        private void RectBarInput_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressRectBarEvents || _activeRectTool == null) return;
+            if (CommandInputParser.TryParseLengthMm(TxtRectWidth.Text, out double w) && w > 0.01)
+                _activeRectTool.FixedWidthMm = w;
+            if (CommandInputParser.TryParseLengthMm(TxtRectHeight.Text, out double h) && h > 0.01)
+                _activeRectTool.FixedHeightMm = h;
+            if (!_suppressRectBarEvents && (TxtRectWidth.IsKeyboardFocused || TxtRectHeight.IsKeyboardFocused))
+            {
+                _suppressRectBarEvents = true;
+                ChkRectFixedStamp.IsChecked = true;
+                _suppressRectBarEvents = false;
+                _activeRectTool.UseFixedSizeStamp = true;
+            }
+        }
+
+        private void RectBarRadius_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressRectBarEvents || _activeRectTool == null) return;
+            if (CommandInputParser.TryParseLengthMm(TxtRectRadius.Text, out double r) && r >= 0.0)
+                _activeRectTool.CornerRadiusMm = r;
+        }
+
+        private void RectContextBar_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                HandleEscape();
+                e.Handled = true;
+            }
+        }
+
+        private void AttachInteractiveFilletBar(FilletTool tool)
+        {
+            _activeFilletTool = tool;
+            SyncFilletBarFromTool();
+            FilletContextBar.Visibility = Visibility.Visible;
+        }
+
+        private void DetachInteractiveFilletBar()
+        {
+            _activeFilletTool = null;
+            FilletContextBar.Visibility = Visibility.Collapsed;
+        }
+
+        private void SyncFilletBarFromTool()
+        {
+            if (_activeFilletTool == null) return;
+            _suppressFilletBarEvents = true;
+            if (!TxtFilletRadius.IsKeyboardFocused)
+                TxtFilletRadius.Text = FilletTool.DefaultRadius.ToString("0.###", CultureInfo.InvariantCulture);
+            UpdateFilletPolyAllButtonVisual();
+            _suppressFilletBarEvents = false;
+        }
+
+        private void UpdateFilletPolyAllButtonVisual()
+        {
+            if (BtnFilletPolyAll == null) return;
+            bool polyMode = _activeFilletTool != null && _activeFilletTool.IsWholePolylineMode;
+            BtnFilletPolyAll.BorderBrush = polyMode
+                ? new SolidColorBrush(Color.FromRgb(0x4A, 0xDE, 0x80))
+                : new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x42));
+            BtnFilletPolyAll.Content = polyMode
+                ? "⛓ Tüm Polyline Köşeleri: AÇIK"
+                : "⛓ Tüm Polyline Köşeleri (P)";
+        }
+
+        private void TxtFilletRadius_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressFilletBarEvents || _activeFilletTool == null) return;
+            if (CommandInputParser.TryParseLengthMm(TxtFilletRadius.Text, out double r) && r >= 0.0)
+            {
+                _activeFilletTool.SetRadiusFromUi(r);
+                SaveCurrentStateToActiveProfile();
+            }
+        }
+
+        private void BtnFilletSetZero_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeFilletTool == null) return;
+            _activeFilletTool.SetRadiusFromUi(0.0);
+            SyncFilletBarFromTool();
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
+        }
+
+        private void BtnFilletPolyAll_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeFilletTool == null) return;
+            _activeFilletTool.ToggleWholePolylineModeFromUi(!_activeFilletTool.IsWholePolylineMode);
+            UpdateFilletPolyAllButtonVisual();
+            CanvasHost.Focus();
+        }
+
+        private void FilletContextBar_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                SaveCurrentStateToActiveProfile();
+                CanvasHost.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                HandleEscape();
+                e.Handled = true;
+            }
+        }
+
+        #endregion
+
         #region Komut Satırı, İmleç Üzerinde Komut Autocomplete & Tam Klavye Kısayolları
 
         private void ActivateTool(IEditorTool tool)
@@ -1278,6 +1440,13 @@ namespace NMDRAW.UI
                 DetachInteractiveNestingBar();
             if (_activeTool is ScaleTool && !(tool is ScaleTool))
                 DetachInteractiveScaleBar();
+            if (_activeTool is RectangleTool && !(tool is RectangleTool))
+                DetachInteractiveRectBar();
+            if (_activeTool is FilletTool && !(tool is FilletTool))
+                DetachInteractiveFilletBar();
+            MhaContextBar.Visibility = tool is MhaTrimmerTool ? Visibility.Visible : Visibility.Collapsed;
+            if (tool is MhaTrimmerTool)
+                SyncMhaRibbonControlsFromTool();
 
             if (tool == null) tool = _selectionTool;
             _activeTool = tool;
@@ -1298,6 +1467,8 @@ namespace NMDRAW.UI
             BtnArc.BorderBrush = _activeTool is ArcTool ? activeBorder : normalBorder;
             BtnCircle.BorderBrush = _activeTool is CircleTool ? activeBorder : normalBorder;
             BtnText.BorderBrush = (_activeTool is TextTool || _activeTool is TextEditTool) ? activeBorder : normalBorder;
+            if (BtnShapes != null)
+                BtnShapes.BorderBrush = _activeTool is ShapeStampTool ? activeBorder : normalBorder;
             BtnCopyRibbon.BorderBrush = _activeTool is CopyTool ? activeBorder : normalBorder;
             BtnDimension.BorderBrush = _activeTool is DimensionTool ? activeBorder : normalBorder;
 
@@ -1398,7 +1569,18 @@ namespace NMDRAW.UI
                 case "RECTANG":
                 case "RECTANGLE":
                     _lastCommandAlias = "REC";
-                    ActivateTool(new RectangleTool());
+                    ActivateTool(new RectangleTool
+                    {
+                        OnAttachBar = AttachInteractiveRectBar,
+                        OnDetachBar = DetachInteractiveRectBar
+                    });
+                    break;
+
+                case "SEKIL":
+                case "SEKILLER":
+                case "SHAPE":
+                case "SHAPES":
+                    OpenShapeLibraryAndActivateStamp();
                     break;
 
                 case "C":
@@ -1541,7 +1723,16 @@ namespace NMDRAW.UI
                 case "F":
                 case "FILLET":
                     _lastCommandAlias = "F";
-                    ActivateTool(new FilletTool());
+                    ActivateTool(new FilletTool
+                    {
+                        OnAttachBar = AttachInteractiveFilletBar,
+                        OnDetachBar = DetachInteractiveFilletBar,
+                        OnRadiusUpdated = () =>
+                        {
+                            SyncFilletBarFromTool();
+                            SaveCurrentStateToActiveProfile();
+                        }
+                    });
                     break;
 
                 case "AR":
@@ -1988,6 +2179,23 @@ namespace NMDRAW.UI
 
             if (dynVectorActive && !ctrl && !alt)
             {
+                string activeToolName = _activeTool?.Name ?? "SELECT";
+                bool isRectTool = string.Equals(activeToolName, "RECTANG", StringComparison.OrdinalIgnoreCase);
+
+                // Virgül (,), Noktalı Virgül (;) veya Dikdörtgende 'x' / '*' tuşu:
+                // 1. kutudan (En X / ΔX) doğrudan 2. kutuya (Boy Y / ΔY) geçer!
+                if (e.Key == Key.OemComma ||
+                    e.Key == Key.OemSemicolon ||
+                    (isRectTool && !shift && (e.Key == Key.X || e.Key == Key.Multiply)))
+                {
+                    if (_renderer.DynamicInput.TrySwitchToSecondCoordinateBox(activeToolName))
+                    {
+                        RefreshDynamicLockedPreview();
+                        e.Handled = true;
+                        return;
+                    }
+                }
+
                 if (TryKeyToNumericChar(e.Key, shift, out char numCh))
                 {
                     if (_renderer.DynamicInput.TryAppendChar(numCh))
@@ -2016,7 +2224,19 @@ namespace NMDRAW.UI
 
                 if ((e.Key == Key.Enter || e.Key == Key.Space) && _renderer.DynamicInput.HasAnyTypedValue)
                 {
-                    string built = _renderer.DynamicInput.BuildCommandSubmission(dynBase, _lastRawCursorWorld, _activeTool?.Name ?? "SELECT");
+                    // Dikdörtgen (REC) aracında yalnızca En (X) girilip Enter'a basıldıysa Boy (Y) kutusuna geç!
+                    if (isRectTool &&
+                        _renderer.DynamicInput.CurrentBox == DynamicInputState.ActiveBox.Length &&
+                        _renderer.DynamicInput.HasTypedLength &&
+                        !_renderer.DynamicInput.HasTypedAngle)
+                    {
+                        _renderer.DynamicInput.ToggleTabBox();
+                        RefreshDynamicLockedPreview();
+                        e.Handled = true;
+                        return;
+                    }
+
+                    string built = _renderer.DynamicInput.BuildCommandSubmission(dynBase, _lastRawCursorWorld, activeToolName);
                     if (!string.IsNullOrEmpty(built))
                     {
                         CommandLine_CommandSubmitted(this, built);
@@ -2120,7 +2340,6 @@ namespace NMDRAW.UI
             if (key >= Key.D0 && key <= Key.D9) { ch = (char)('0' + (key - Key.D0)); return true; }
             if (key >= Key.NumPad0 && key <= Key.NumPad9) { ch = (char)('0' + (key - Key.NumPad0)); return true; }
             if (key == Key.Decimal || key == Key.OemPeriod) { ch = '.'; return true; }
-            if (key == Key.OemComma) { ch = '.'; return true; }
             if (key == Key.Subtract || key == Key.OemMinus) { ch = '-'; return true; }
             return false;
         }
@@ -2274,6 +2493,31 @@ namespace NMDRAW.UI
         private void BtnArc_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("A");
         private void BtnCircle_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("C");
         private void BtnText_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("T");
+        private void BtnShapes_Click(object sender, RoutedEventArgs e) => OpenShapeLibraryAndActivateStamp();
+
+        private void OpenShapeLibraryAndActivateStamp()
+        {
+            var dlg = new ShapeLibraryDialog { Owner = this };
+            if (dlg.ShowDialog() == true && dlg.SelectedPreset != null)
+            {
+                _lastCommandAlias = "SEKIL";
+                ShapeStampTool stamp = null;
+                stamp = new ShapeStampTool(dlg.SelectedPreset, dlg.SelectedWidthMm, dlg.SelectedHeightMm, dlg.SelectedRotationDeg)
+                {
+                    OnRequestReopenDialog = () =>
+                    {
+                        var dlg2 = new ShapeLibraryDialog { Owner = this };
+                        if (dlg2.ShowDialog() == true && dlg2.SelectedPreset != null)
+                        {
+                            stamp.Configure(dlg2.SelectedPreset, dlg2.SelectedWidthMm, dlg2.SelectedHeightMm, dlg2.SelectedRotationDeg);
+                        }
+                        CanvasHost.Focus();
+                    }
+                };
+                ActivateTool(stamp);
+            }
+            CanvasHost.Focus();
+        }
         private void BtnCopy_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("CO");
         private void BtnDimension_Click(object sender, RoutedEventArgs e) => ExecuteCommandByAlias("DLI");
 
@@ -3723,31 +3967,92 @@ namespace NMDRAW.UI
             }));
         }
 
+        private static void GetFriendlyEntityGroupDisplay(string entityTypeName, out string icon, out string label)
+        {
+            switch ((entityTypeName ?? string.Empty).ToUpperInvariant())
+            {
+                case "LINE": icon = "╱"; label = "Line"; break;
+                case "LWPOLYLINE": icon = "⏢"; label = "Polyline"; break;
+                case "CIRCLE": icon = "◯"; label = "Circle"; break;
+                case "ARC": icon = "⌒"; label = "Arc"; break;
+                case "DIMENSION": icon = "↔"; label = "Dimension"; break;
+                case "TEXT": icon = "A"; label = "Text"; break;
+                case "IMAGE": icon = "🖼"; label = "Görsel"; break;
+                default: icon = "•"; label = entityTypeName ?? "Nesne"; break;
+            }
+        }
+
+        private void PruneSelectionGroupSnapshotAfterDocChange()
+        {
+            if (_selectionGroupSnapshot.Count == 0) return;
+
+            var existingSet = new HashSet<CadEntity>(_document.Entities);
+            int before = _selectionGroupSnapshot.Count;
+            _selectionGroupSnapshot.RemoveAll(e => e == null || !existingSet.Contains(e));
+
+            if (_selectionGroupSnapshot.Count == 0)
+            {
+                _activePropertyTypeFilter = "ALL";
+                RefreshPropertiesPanel(preserveTypeFilter: false);
+            }
+            else if (_selectionGroupSnapshot.Count != before)
+            {
+                RefreshPropertiesPanel(preserveTypeFilter: true);
+            }
+        }
+
         private List<CadEntity> GetFilteredSelectedEntities(IReadOnlyList<CadEntity> allSelected = null)
         {
             var src = allSelected ?? _document.GetSelectedEntities();
-            if (src.Count == 0 || string.IsNullOrEmpty(_activePropertyTypeFilter) ||
-                string.Equals(_activePropertyTypeFilter, "ALL", StringComparison.OrdinalIgnoreCase))
-            {
-                return src is List<CadEntity> asList ? asList : src.ToList();
-            }
-
-            var filtered = new List<CadEntity>();
-            for (int i = 0; i < src.Count; i++)
-            {
-                if (string.Equals(src[i].EntityTypeName, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase))
-                    filtered.Add(src[i]);
-            }
-            return filtered.Count > 0 ? filtered : (src is List<CadEntity> l2 ? l2 : src.ToList());
+            return src is List<CadEntity> asList ? asList : src.ToList();
         }
 
-        private void PropTypeFilterCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        public void ApplySelectionGroupByTag(string filterTag)
+        {
+            if (string.IsNullOrWhiteSpace(filterTag) || _selectionGroupSnapshot.Count == 0)
+                return;
+
+            _activePropertyTypeFilter = filterTag;
+            bool selectAll = string.Equals(filterTag, "ALL", StringComparison.OrdinalIgnoreCase);
+
+            var desiredSet = new HashSet<CadEntity>();
+            for (int i = 0; i < _selectionGroupSnapshot.Count; i++)
+            {
+                var ent = _selectionGroupSnapshot[i];
+                if (ent == null) continue;
+                if (selectAll || string.Equals(ent.EntityTypeName, filterTag, StringComparison.OrdinalIgnoreCase))
+                    desiredSet.Add(ent);
+            }
+
+            if (desiredSet.Count == 0)
+                return;
+
+            _isApplyingSelectionGroupClick = true;
+            try
+            {
+                var docEntities = _document.Entities;
+                for (int i = 0; i < docEntities.Count; i++)
+                {
+                    var ent = docEntities[i];
+                    ent.IsSelected = desiredSet.Contains(ent);
+                }
+                _document.NotifySelectionChanged();
+            }
+            finally
+            {
+                _isApplyingSelectionGroupClick = false;
+            }
+
+            RefreshPropertiesPanel(preserveTypeFilter: true);
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void SelectionGroupListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_suppressPropertyEvents) return;
-            if (PropTypeFilterCombo.SelectedItem is ComboBoxItem item && item.Tag is string filterTag)
+            if (SelectionGroupListBox.SelectedItem is ListBoxItem item && item.Tag is string filterTag)
             {
-                _activePropertyTypeFilter = filterTag;
-                RefreshPropertiesPanel(preserveTypeFilter: true);
+                ApplySelectionGroupByTag(filterTag);
                 CanvasHost.Focus();
             }
         }
@@ -3770,66 +4075,81 @@ namespace NMDRAW.UI
             PropPolylineClosedCheck.Visibility = Visibility.Collapsed;
 
             var allSelected = _document.GetSelectedEntities();
-            if (allSelected.Count == 0)
+
+            if (!preserveTypeFilter)
+            {
+                _selectionGroupSnapshot.Clear();
+                _selectionGroupSnapshot.AddRange(allSelected);
+                _activePropertyTypeFilter = "ALL";
+            }
+            else if (_selectionGroupSnapshot.Count > 0)
+            {
+                var existingSet = new HashSet<CadEntity>(_document.Entities);
+                _selectionGroupSnapshot.RemoveAll(e => e == null || !existingSet.Contains(e));
+            }
+
+            if (allSelected.Count == 0 && _selectionGroupSnapshot.Count == 0)
             {
                 _activePropertyTypeFilter = "ALL";
-                PropTypeFilterRow.Visibility = Visibility.Collapsed;
+                SelectionGroupBorder.Visibility = Visibility.Collapsed;
+                SelectionGroupListBox.Items.Clear();
                 PropSelectionTitle.Text = "Seçili Nesne Yok";
                 PropCommonPanel.Visibility = Visibility.Collapsed;
                 _suppressPropertyEvents = false;
                 return;
             }
 
-            // Seçimdeki farklı nesne türlerini grupla (Örn: DIMENSION (4), LINE (8))
-            var typeGroups = allSelected
+            if (allSelected.Count == 0)
+            {
+                _selectionGroupSnapshot.Clear();
+                _activePropertyTypeFilter = "ALL";
+                SelectionGroupBorder.Visibility = Visibility.Collapsed;
+                SelectionGroupListBox.Items.Clear();
+                PropSelectionTitle.Text = "Seçili Nesne Yok";
+                PropCommonPanel.Visibility = Visibility.Collapsed;
+                _suppressPropertyEvents = false;
+                return;
+            }
+
+            // Seçim anlık görüntüsündeki tüm nesneleri türe göre grupla (Örn: 47 Seçili • 13 Line • 4 Circle • 3 Arc)
+            var snapshotGroups = _selectionGroupSnapshot
                 .GroupBy(e => e.EntityTypeName, StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            if (!preserveTypeFilter)
+            SelectionGroupBorder.Visibility = Visibility.Visible;
+            SelectionGroupListBox.Items.Clear();
+
+            int selectedListIdx = 0;
+            if (snapshotGroups.Count > 1)
             {
-                if (typeGroups.Count == 1)
+                SelectionGroupListBox.Items.Add(new ListBoxItem
                 {
-                    _activePropertyTypeFilter = "ALL";
-                }
-                else if (!string.Equals(_activePropertyTypeFilter, "ALL", StringComparison.OrdinalIgnoreCase) &&
-                         !typeGroups.Any(g => string.Equals(g.Key, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase)))
-                {
-                    _activePropertyTypeFilter = "ALL";
-                }
+                    Content = string.Format(CultureInfo.InvariantCulture, "✦  {0} Seçili (Tümü)", _selectionGroupSnapshot.Count),
+                    Tag = "ALL",
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15))
+                });
             }
 
-            if (typeGroups.Count > 1)
+            for (int i = 0; i < snapshotGroups.Count; i++)
             {
-                PropTypeFilterRow.Visibility = Visibility.Visible;
-                PropTypeFilterCombo.Items.Clear();
-                PropTypeFilterCombo.Items.Add(new ComboBoxItem
+                var grp = snapshotGroups[i];
+                GetFriendlyEntityGroupDisplay(grp.Key, out string icon, out string niceName);
+                SelectionGroupListBox.Items.Add(new ListBoxItem
                 {
-                    Content = string.Format("Tüm Seçim ({0} nesne)", allSelected.Count),
-                    Tag = "ALL"
+                    Content = string.Format(CultureInfo.InvariantCulture, "{0}  {1} {2}", icon, grp.Count(), niceName),
+                    Tag = grp.Key
                 });
 
-                int selFilterIdx = 0;
-                for (int i = 0; i < typeGroups.Count; i++)
-                {
-                    var grp = typeGroups[i];
-                    PropTypeFilterCombo.Items.Add(new ComboBoxItem
-                    {
-                        Content = string.Format("{0} ({1} adet)", grp.Key, grp.Count()),
-                        Tag = grp.Key
-                    });
-                    if (string.Equals(grp.Key, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase))
-                        selFilterIdx = i + 1;
-                }
-                PropTypeFilterCombo.SelectedIndex = selFilterIdx;
-            }
-            else
-            {
-                _activePropertyTypeFilter = "ALL";
-                PropTypeFilterRow.Visibility = Visibility.Collapsed;
+                if (snapshotGroups.Count > 1 && string.Equals(grp.Key, _activePropertyTypeFilter, StringComparison.OrdinalIgnoreCase))
+                    selectedListIdx = i + 1;
             }
 
-            var targetList = GetFilteredSelectedEntities(allSelected);
+            if (SelectionGroupListBox.Items.Count > 0)
+                SelectionGroupListBox.SelectedIndex = selectedListIdx;
+
+            var targetList = allSelected;
             PropCommonPanel.Visibility = Visibility.Visible;
 
             bool sameLayer = targetList.All(x => string.Equals(x.Layer, targetList[0].Layer, StringComparison.OrdinalIgnoreCase));
@@ -3845,28 +4165,32 @@ namespace NMDRAW.UI
             if (sameLt) SelectComboTag(PropLineTypeCombo, targetList[0].LineType ?? "Continuous");
             else PropLineTypeCombo.SelectedIndex = -1;
 
-            // Hedef listedeki nesnelerin tamamı aynı tür mü kontrol et
             string uniformType = targetList[0].EntityTypeName;
             bool isHomogeneous = targetList.All(x => string.Equals(x.EntityTypeName, uniformType, StringComparison.OrdinalIgnoreCase));
 
             if (!isHomogeneous)
             {
-                PropSelectionTitle.Text = string.Format("Karışık Seçim ({0} nesne)", targetList.Count);
-                AddReadOnlyRow("SelectedCount", "Seçili Adet", targetList.Count.ToString(CultureInfo.InvariantCulture));
-                foreach (var g in typeGroups)
+                PropSelectionTitle.Text = string.Format(CultureInfo.InvariantCulture, "{0} Seçili", targetList.Count);
+                AddReadOnlyRow("SelectedCount", "Toplam Seçili", targetList.Count.ToString(CultureInfo.InvariantCulture) + " nesne");
+                foreach (var g in snapshotGroups)
                 {
-                    AddReadOnlyRow("Cnt_" + g.Key, g.Key, g.Count().ToString(CultureInfo.InvariantCulture) + " adet");
+                    GetFriendlyEntityGroupDisplay(g.Key, out _, out string niceLabel);
+                    AddReadOnlyRow("Cnt_" + g.Key, niceLabel, g.Count().ToString(CultureInfo.InvariantCulture) + " adet");
                 }
                 _suppressPropertyEvents = false;
                 return;
             }
 
-            // === TEKLİ SEÇİM ===
-            if (targetList.Count == 1 && allSelected.Count == 1)
+            GetFriendlyEntityGroupDisplay(uniformType, out _, out string singleNiceLabel);
+
+            // === TEKLİ SEÇİM (veya Grup ListBox'tan seçilen 1 adetlik grup) ===
+            if (targetList.Count == 1)
             {
                 var entity = targetList[0];
                 _panelBoundEntity = entity;
-                PropSelectionTitle.Text = entity.EntityTypeName;
+                PropSelectionTitle.Text = _selectionGroupSnapshot.Count > 1
+                    ? string.Format(CultureInfo.InvariantCulture, "1 {0} Seçili (Toplam {1})", singleNiceLabel, _selectionGroupSnapshot.Count)
+                    : string.Format(CultureInfo.InvariantCulture, "1 {0} Seçili", singleNiceLabel);
 
                 switch (entity)
                 {
@@ -3968,8 +4292,10 @@ namespace NMDRAW.UI
                 return;
             }
 
-            // === AYNI TÜR ÇOKLU SEÇİM (Örn: 4+ DIMENSION, ÇOKLU LINE, CIRCLE, TEXT, ARC, POLYLINE) ===
-            PropSelectionTitle.Text = string.Format("{0} ({1} adet seçili)", uniformType, targetList.Count);
+            // === AYNI TÜR ÇOKLU SEÇİM (veya Grup ListBox'tan seçilen alt grup) ===
+            PropSelectionTitle.Text = _selectionGroupSnapshot.Count > targetList.Count
+                ? string.Format(CultureInfo.InvariantCulture, "{0} {1} Seçili (Toplam {2})", targetList.Count, singleNiceLabel, _selectionGroupSnapshot.Count)
+                : string.Format(CultureInfo.InvariantCulture, "{0} {1} Seçili", targetList.Count, singleNiceLabel);
             AddReadOnlyRow("SelectedCount", "Düzenlenen", targetList.Count.ToString(CultureInfo.InvariantCulture) + " adet");
 
             switch (targetList[0])

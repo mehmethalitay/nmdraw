@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using NMDRAW.IO;
 using NMDRAW.Tools;
-using NMDRAW.Tools.Modify;
 
 namespace NMDRAW.UI
 {
@@ -71,13 +70,22 @@ namespace NMDRAW.UI
 
             TxtDimSuffix.Text = p.DimSuffix ?? string.Empty;
 
+            // Fillet & Dizilim (NEST) varsayılanları
+            TxtDefaultFillet.Text = p.FilletRadius.ToString("0.###", CultureInfo.InvariantCulture);
+            TxtNestWidth.Text = p.NestSheetWidth.ToString("0.##", CultureInfo.InvariantCulture);
+            TxtNestHeight.Text = p.NestSheetHeight.ToString("0.##", CultureInfo.InvariantCulture);
+            TxtNestSpacing.Text = p.NestPartSpacing.ToString("0.###", CultureInfo.InvariantCulture);
+            TxtNestMargin.Text = p.NestEdgeMargin.ToString("0.###", CultureInfo.InvariantCulture);
+            CmbNestRotation.SelectedIndex = Math.Max(0, Math.Min(2, p.NestRotationMode));
+            ChkNestBorder.IsChecked = p.NestCreateBorder;
+
+            // Yazı ve Diğer Araçlar
             TxtDefaultTextHeight.Text = p.TextHeight.ToString("0.###", CultureInfo.InvariantCulture);
             string matchedFont = _fontNames.FirstOrDefault(f => string.Equals(f, p.TextFontFamily, StringComparison.OrdinalIgnoreCase))
                                  ?? _fontNames.FirstOrDefault();
             CmbDefaultFont.SelectedItem = matchedFont;
 
             TxtDefaultOffset.Text = p.OffsetDistance.ToString("0.###", CultureInfo.InvariantCulture);
-            TxtDefaultFillet.Text = p.FilletRadius.ToString("0.###", CultureInfo.InvariantCulture);
             TxtDefaultMhaLen.Text = p.MhaLength.ToString("0.###", CultureInfo.InvariantCulture);
             TxtDefaultMhaGap.Text = p.MhaGap.ToString("0.####", CultureInfo.InvariantCulture);
             ChkScalePreferCm.IsChecked = p.ScalePreferCm;
@@ -107,6 +115,24 @@ namespace NMDRAW.UI
 
             target.DimSuffix = TxtDimSuffix.Text ?? string.Empty;
 
+            if (CommandInputParser.TryParseDouble(TxtDefaultFillet.Text, out double fil) && fil >= 0.0 && fil <= 100000.0)
+                target.FilletRadius = fil;
+
+            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double nw) && nw >= 1.0 && nw <= 500000.0)
+                target.NestSheetWidth = nw;
+
+            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double nh) && nh >= 1.0 && nh <= 500000.0)
+                target.NestSheetHeight = nh;
+
+            if (CommandInputParser.TryParseDouble(TxtNestSpacing.Text, out double ns) && ns >= 0.0 && ns <= 10000.0)
+                target.NestPartSpacing = ns;
+
+            if (CommandInputParser.TryParseDouble(TxtNestMargin.Text, out double nm) && nm >= 0.0 && nm <= 10000.0)
+                target.NestEdgeMargin = nm;
+
+            target.NestRotationMode = Math.Max(0, Math.Min(2, CmbNestRotation.SelectedIndex));
+            target.NestCreateBorder = ChkNestBorder.IsChecked == true;
+
             if (CommandInputParser.TryParseDouble(TxtDefaultTextHeight.Text, out double th) && th >= 0.2 && th <= 10000.0)
                 target.TextHeight = th;
 
@@ -115,9 +141,6 @@ namespace NMDRAW.UI
 
             if (CommandInputParser.TryParseDouble(TxtDefaultOffset.Text, out double off) && off > 1e-5 && off <= 100000.0)
                 target.OffsetDistance = off;
-
-            if (CommandInputParser.TryParseDouble(TxtDefaultFillet.Text, out double fil) && fil >= 0.0 && fil <= 100000.0)
-                target.FilletRadius = fil;
 
             if (CommandInputParser.TryParseDouble(TxtDefaultMhaLen.Text, out double mLen) && mLen >= 0.05 && mLen <= 100000.0)
                 target.MhaLength = mLen;

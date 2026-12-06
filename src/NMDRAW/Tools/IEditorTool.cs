@@ -104,6 +104,42 @@ namespace NMDRAW.Tools
             return false;
         }
 
+        /// <summary>
+        /// "200,100", "200;100", "200x100", "200*100", "200 100" veya "140cm,80cm" biçimindeki
+        /// En × Boy çiftini milimetre cinsinden çözümler.
+        /// </summary>
+        public static bool TryParseDimensionsPair(string input, out double widthMm, out double heightMm)
+        {
+            widthMm = 0.0;
+            heightMm = 0.0;
+            if (string.IsNullOrWhiteSpace(input)) return false;
+
+            string s = input.Trim();
+            if (s.StartsWith("@", StringComparison.Ordinal))
+                s = s.Substring(1).Trim();
+
+            char[] seps = null;
+            if (s.Contains(";")) seps = new[] { ';' };
+            else if (s.Contains(",")) seps = new[] { ',' };
+            else if (s.IndexOf('x') > 0 || s.IndexOf('X') > 0) seps = new[] { 'x', 'X' };
+            else if (s.IndexOf('*') > 0) seps = new[] { '*' };
+            else if (s.IndexOf(' ') > 0) seps = new[] { ' ' };
+
+            if (seps == null) return false;
+
+            string[] parts = s.Split(seps, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length != 2) return false;
+
+            if (TryParseLengthMm(parts[0].Trim(), out double w, 1.0) &&
+                TryParseLengthMm(parts[1].Trim(), out double h, 1.0))
+            {
+                widthMm = w;
+                heightMm = h;
+                return true;
+            }
+            return false;
+        }
+
         public static bool TryParsePointOrDistance(
             string input,
             Point2D? basePoint,
@@ -135,14 +171,17 @@ namespace NMDRAW.Tools
                 return false;
             }
 
-            // Kartezyen giriş: X,Y  (veya X;Y)
-            if (s.Contains(";") || (s.IndexOf(',') > 0 && s.Split(',').Length == 2))
+            // Kartezyen giriş: X,Y  (veya X;Y veya @GenişlikxYükseklik)
+            if (s.Contains(";") || (s.IndexOf(',') > 0 && s.Split(',').Length == 2) ||
+                (isRelative && (s.IndexOf('x') > 0 || s.IndexOf('X') > 0 || s.IndexOf('*') > 0)))
             {
-                char[] sep = s.Contains(";") ? new[] { ';' } : new[] { ',' };
+                char[] sep = s.Contains(";") ? new[] { ';' }
+                    : s.Contains(",") ? new[] { ',' }
+                    : (s.IndexOf('*') > 0 ? new[] { '*' } : new[] { 'x', 'X' });
                 string[] parts = s.Split(sep);
                 if (parts.Length == 2 &&
-                    double.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double px) &&
-                    double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double py))
+                    TryParseLengthMm(parts[0].Trim(), out double px, 1.0) &&
+                    TryParseLengthMm(parts[1].Trim(), out double py, 1.0))
                 {
                     if (isRelative && basePoint.HasValue)
                         result = new Point2D(basePoint.Value.X + px, basePoint.Value.Y + py);

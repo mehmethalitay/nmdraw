@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -10,7 +11,7 @@ namespace NMDRAW.Tools.Modify
 {
     public class FilletTool : IEditorTool
     {
-        private enum Step { PickFirst, EnterRadius, PickSecond }
+        private enum Step { PickFirst, EnterRadius, PickSecond, PickWholePolyline }
 
         public static double DefaultRadius
         {
@@ -37,8 +38,14 @@ namespace NMDRAW.Tools.Modify
         private List<CadEntity> _previewRemovedOriginals;
         private SKPoint _cursorScreen;
 
+        public Action<FilletTool> OnAttachBar { get; set; }
+        public Action OnDetachBar { get; set; }
+        public Action OnRadiusUpdated { get; set; }
+
+        public bool IsWholePolylineMode => _step == Step.PickWholePolyline;
+
         public string Name => "FILLET";
-        public bool ShowPickbox => _step == Step.PickFirst || _step == Step.PickSecond;
+        public bool ShowPickbox => _step == Step.PickFirst || _step == Step.PickSecond || _step == Step.PickWholePolyline;
         public IEnumerable<Point2D> GetExtraSnapPoints() => null;
         public Point2D? GetDynamicBasePoint() => null;
 
@@ -47,9 +54,11 @@ namespace NMDRAW.Tools.Modify
             _ctx = context;
             _firstEntity = null;
             _previewEntities = null;
+            _previewRemovedOriginals = null;
             _ctx.Document.ClearSelection();
             _step = Step.PickFirst;
-            _ctx.LogMessage("Komut: FILLET");
+            OnAttachBar?.Invoke(this);
+            _ctx.LogMessage("Komut: FILLET (Doğrudan yarıçap sayısı yazabilir, R=0 ile köşe kapatabilir veya P ile tüm Polyline köşelerini yuvarlatabilirsiniz)");
             UpdateFirstPrompt();
         }
 
@@ -57,25 +66,75 @@ namespace NMDRAW.Tools.Modify
         {
             _firstEntity = null;
             _previewEntities = null;
+            _previewRemovedOriginals = null;
             _ctx?.Document?.ClearSelection();
+            OnDetachBar?.Invoke();
+        }
+
+        public void SetRadiusFromUi(double radius)
+        {
+            _lastRadius = radius < 1e-6 ? 0.0 : radius;
+            OnRadiusUpdated?.Invoke();
+            if (_step == Step.PickFirst || _step == Step.PickWholePolyline)
+                UpdateFirstPrompt();
+            else if (_step == Step.PickSecond)
+                _ctx?.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0:0.###}) — İkinci çizgi/yay/polyline kenarını seçin:", _lastRadius));
+            _ctx?.RequestRedraw();
+        }
+
+        public void ToggleWholePolylineModeFromUi(bool enableWholePoly)
+        {
+            _firstEntity = null;
+            _previewEntities = null;
+            _previewRemovedOriginals = null;
+            _ctx?.Document?.ClearSelection();
+            _step = enableWholePoly ? Step.PickWholePolyline : Step.PickFirst;
+            UpdateFirstPrompt();
+            _ctx?.RequestRedraw();
         }
 
         private void UpdateFirstPrompt()
         {
-            _ctx.SetPrompt(string.Format(
-                CultureInfo.InvariantCulture,
-                "FILLET (R={0:F2}) — İlk çizgi/yayı seçin veya [Yarıçap için R yazın]:",
-                _lastRadius));
+            if (_ctx == null) return;
+            if (_step == Step.PickWholePolyline)
+            {
+                _ctx.SetPrompt(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "FILLET TÜM POLYLINE (R={0:0.###}) — Tüm köşeleri yuvarlatılacak Polyline konturuna tıklayın:",
+                    _lastRadius));
+            }
+            else
+            {
+                _ctx.SetPrompt(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "FILLET (R={0:0.###}) — İlk çizgi/yay/polyline kenarını seçin [Doğrudan yarıçap girin / P: Tüm Polyline]:",
+                    _lastRadius));
+            }
         }
 
         public void OnMouseMove(Point2D snappedOrConstrainedWorld, Point2D rawWorld, SKPoint screenPos, bool hasSnap)
         {
             _cursorScreen = screenPos;
+            double pickTol = 8.0 / Math.Max(_ctx.Camera.ZoomScale, 1e-6);
+
+            if (_step == Step.PickWholePolyline)
+            {
+                _previewEntities = null;
+                _previewRemovedOriginals = null;
+                var hovered = _ctx.Document.FindEntityAt(rawWorld, pickTol) as CadPolyline;
+                if (hovered != null && _lastRadius > 1e-6 && TryFilletAllPolylineCorners(hovered, _lastRadius, out CadPolyline allFilleted, out _))
+                {
+                    _previewRemovedOriginals = new List<CadEntity> { hovered };
+                    _previewEntities = new List<CadEntity> { allFilleted };
+                }
+                _ctx.RequestRedraw();
+                return;
+            }
+
             if (_step == Step.PickSecond && _firstEntity != null)
             {
                 _previewEntities = null;
                 _previewRemovedOriginals = null;
-                double pickTol = 7.0 / Math.Max(_ctx.Camera.ZoomScale, 1e-6);
                 var second = _ctx.Document.FindEntityAt(rawWorld, pickTol);
                 if (second != null && TryBuildFillet(_firstEntity, _firstPickPoint, second, rawWorld, _lastRadius, out List<CadEntity> rem, out List<CadEntity> added))
                 {
@@ -91,20 +150,48 @@ namespace NMDRAW.Tools.Modify
             if (mouseButton == 1)
             {
                 _ctx.Document.ClearSelection();
+                OnDetachBar?.Invoke();
                 _ctx.ReturnToDefaultTool();
                 return;
             }
             if (mouseButton != 0) return;
 
-            double pickTol = 7.0 / Math.Max(_ctx.Camera.Zoom, 1e-6);
+            double pickTol = 8.0 / Math.Max(_ctx.Camera.ZoomScale, 1e-6);
             var hit = _ctx.Document.FindEntityAt(rawWorld, pickTol);
             if (hit == null) return;
+
+            if (_step == Step.PickWholePolyline)
+            {
+                if (!(hit is CadPolyline polyHit))
+                {
+                    _ctx.LogMessage("Toplu Polyline Fillet için bir Polyline (Pedit) konturu seçin.");
+                    return;
+                }
+                if (_lastRadius <= 1e-6)
+                {
+                    _ctx.LogMessage("Tüm köşeleri yuvarlatmak için 0'dan büyük bir yarıçap (R) girin.");
+                    return;
+                }
+                if (TryFilletAllPolylineCorners(polyHit, _lastRadius, out CadPolyline roundedPoly, out int cornerCount) && cornerCount > 0)
+                {
+                    _previewEntities = null;
+                    _previewRemovedOriginals = null;
+                    _ctx.Document.ClearSelection();
+                    _ctx.Document.ApplyBatchEditWithUndo(new[] { polyHit }, new[] { roundedPoly }, "Tüm Polyline Köşelerini Yuvarlat");
+                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Polyline üzerindeki {0} köşeye Fillet (R={1:0.###} mm) uygulandı.", cornerCount, _lastRadius));
+                }
+                else
+                {
+                    _ctx.LogMessage("Bu yarıçap (R) kenar uzunluklarına göre çok büyük veya uygun keskin köşe yok.");
+                }
+                return;
+            }
 
             if (_step == Step.PickFirst)
             {
                 if (!(hit is CadLine || hit is CadArc || hit is CadPolyline))
                 {
-                    _ctx.LogMessage("Fillet için Line, Arc veya Polyline seçin.");
+                    _ctx.LogMessage("Fillet için Line, Arc veya Polyline (Pedit) seçin.");
                     return;
                 }
 
@@ -114,21 +201,30 @@ namespace NMDRAW.Tools.Modify
                 _firstEntity = hit;
                 _firstPickPoint = rawWorld;
                 _step = Step.PickSecond;
-                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0:F2}) — İkinci çizgi/yayı seçin:", _lastRadius));
+                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0:0.###}) — İkinci çizgi/yay/polyline kenarını seçin (Shift+Tık: Anlık R=0 Köşe Kapat):", _lastRadius));
                 _ctx.RequestRedraw();
             }
             else if (_step == Step.PickSecond)
             {
-                if (TryBuildFillet(_firstEntity, _firstPickPoint, hit, rawWorld, _lastRadius, out List<CadEntity> toRemove, out List<CadEntity> toAdd))
+                // AutoCAD standardı: Shift basılı tutularak 2. kenara tıklanırsa anlık olarak R=0 keskin köşe kapatır!
+                double effectiveR = isShiftDown ? 0.0 : _lastRadius;
+                if (TryBuildFillet(_firstEntity, _firstPickPoint, hit, rawWorld, effectiveR, out List<CadEntity> toRemove, out List<CadEntity> toAdd))
                 {
+                    _previewEntities = null;
+                    _previewRemovedOriginals = null;
                     _ctx.Document.ClearSelection();
                     _ctx.Document.ApplyBatchEditWithUndo(toRemove, toAdd, "Köşe Birleştir / Yuvarlat (Fillet)");
-                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet uygulandı (R={0:F2}).", _lastRadius));
-                    _ctx.ReturnToDefaultTool();
+                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet uygulandı (R={0:0.###} mm) — Yeni köşe için devam edebilir veya Esc ile çıkabilirsiniz.", effectiveR));
+
+                    // Ardışık köşeleri tek seferde hızlıca yuvarlatabilmek için araçta kal!
+                    _firstEntity = null;
+                    _step = Step.PickFirst;
+                    UpdateFirstPrompt();
+                    _ctx.RequestRedraw();
                 }
                 else
                 {
-                    _ctx.LogMessage("Seçilen nesneler arasında bu yarıçapla geçerli teğet/köşe oluşturulamadı.");
+                    _ctx.LogMessage("Seçilen kenarlar arasında bu yarıçapla geçerli köşe/yay oluşturulamadı (Yarıçap kenardan büyük olabilir).");
                 }
             }
         }
@@ -148,9 +244,9 @@ namespace NMDRAW.Tools.Modify
                     return true;
                 }
 
-                if (CommandInputParser.TryParseDouble(trimmed, out double r) && r >= 0.0)
+                if (CommandInputParser.TryParseLengthMm(trimmed, out double r, 1.0) && r >= 0.0)
                 {
-                    _lastRadius = r < 1e-6 ? 0.0 : r;
+                    SetRadiusFromUi(r);
                     _step = Step.PickFirst;
                     UpdateFirstPrompt();
                     return true;
@@ -163,7 +259,16 @@ namespace NMDRAW.Tools.Modify
             if (string.IsNullOrEmpty(trimmed))
             {
                 _ctx.Document.ClearSelection();
+                OnDetachBar?.Invoke();
                 _ctx.ReturnToDefaultTool();
+                return true;
+            }
+
+            if (string.Equals(trimmed, "P", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "POLYLINE", StringComparison.OrdinalIgnoreCase))
+            {
+                ToggleWholePolylineModeFromUi(_step != Step.PickWholePolyline);
+                OnRadiusUpdated?.Invoke();
                 return true;
             }
 
@@ -171,20 +276,30 @@ namespace NMDRAW.Tools.Modify
                 string.Equals(trimmed, "RADIUS", StringComparison.OrdinalIgnoreCase))
             {
                 _step = Step.EnterRadius;
-                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET — Köşe yarıçapını girin <{0:F2}>:", _lastRadius));
+                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET — Köşe yarıçapını girin <{0:0.###}>:", _lastRadius));
                 return true;
             }
 
             if (trimmed.StartsWith("R", StringComparison.OrdinalIgnoreCase) &&
-                CommandInputParser.TryParseDouble(trimmed.Substring(1), out double inlineR) && inlineR >= 0.0)
+                trimmed.Length > 1 &&
+                CommandInputParser.TryParseLengthMm(trimmed.Substring(1).TrimStart('=', ':'), out double inlineR, 1.0) && inlineR >= 0.0)
             {
-                _lastRadius = inlineR < 1e-6 ? 0.0 : inlineR;
-                UpdateFirstPrompt();
+                SetRadiusFromUi(inlineR);
+                return true;
+            }
+
+            // Kullanıcı doğrudan "5" veya "0" yazıp Enter'a bastığında anında yarıçap olarak kabul et!
+            if (CommandInputParser.TryParseLengthMm(trimmed, out double directR, 1.0) && directR >= 0.0)
+            {
+                SetRadiusFromUi(directR);
+                _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet yarıçapı R={0:0.###} mm olarak ayarlandı.", _lastRadius));
                 return true;
             }
 
             return false;
         }
+
+        #region Evrensel Fillet Çekirdeği (Line, Arc, Aynı Polyline, Farklı Polyline ve Polyline+Line/Arc)
 
         public static bool TryBuildFillet(
             CadEntity e1,
@@ -198,7 +313,10 @@ namespace NMDRAW.Tools.Modify
             toRemove = new List<CadEntity>();
             toAdd = new List<CadEntity>();
 
-            // Aynı Polyline'ın komşu iki düz kenarı
+            if (e1 == null || e2 == null)
+                return false;
+
+            // 1. Aynı Polyline (Pedit) üzerindeki iki kenar (komşu kenarlar, yaylı kenarlar veya açık polyline baş/son uçları!)
             if (ReferenceEquals(e1, e2) && e1 is CadPolyline samePoly)
             {
                 return TryFilletSamePolyline(samePoly, pick1, pick2, radius, out toRemove, out toAdd);
@@ -206,6 +324,13 @@ namespace NMDRAW.Tools.Modify
 
             if (ReferenceEquals(e1, e2))
                 return false;
+
+            // 2. Polyline + (Line / Arc / Başka Polyline):
+            //    Tıklanan Polyline kenarlarını geçici temel segmente ayır, diğer kenarları koru, Fillet uygula ve Pedit ile tek konturda birleştir!
+            if (e1 is CadPolyline || e2 is CadPolyline)
+            {
+                return TryFilletInvolvingPolyline(e1, pick1, e2, pick2, radius, out toRemove, out toAdd);
+            }
 
             if (e1 is CadLine line1 && e2 is CadLine line2)
                 return TryFilletLineLine(line1, pick1, line2, pick2, radius, out toRemove, out toAdd);
@@ -220,6 +345,407 @@ namespace NMDRAW.Tools.Modify
                 return TryFilletArcArc(arc1, pick1, arc2, pick2, radius, out toRemove, out toAdd);
 
             return false;
+        }
+
+        /// <summary>
+        /// Bir Polyline üzerindeki TÜM uygun keskin köşelere tek seferde R yarıçaplı Fillet uygular (FILLET -> P).
+        /// </summary>
+        public static bool TryFilletAllPolylineCorners(CadPolyline sourcePoly, double radius, out CadPolyline resultPoly, out int filletedCount)
+        {
+            resultPoly = null;
+            filletedCount = 0;
+            if (sourcePoly == null || radius <= 1e-6 || sourcePoly.SegmentCount < 2)
+                return false;
+
+            CadPolyline work = CreateCleanedPolylineClone(sourcePoly);
+            int vCount = work.Vertices.Count;
+            if (vCount < (work.IsClosed ? 3 : 3))
+                return false;
+
+            var newVerts = new List<PolylineVertex>(vCount * 2);
+            int limit = work.IsClosed ? vCount : vCount;
+
+            for (int i = 0; i < limit; i++)
+            {
+                bool isCornerCandidate = work.IsClosed || (i > 0 && i < vCount - 1);
+                if (!isCornerCandidate)
+                {
+                    newVerts.Add(work.Vertices[i]);
+                    continue;
+                }
+
+                int prevIdx = (i - 1 + vCount) % vCount;
+                int nextIdx = (i + 1) % vCount;
+
+                // Yalnızca iki düz kenarın birleştiği köşeleri toplu yuvarlat
+                if (Math.Abs(work.Vertices[prevIdx].Bulge) > 1e-6 || Math.Abs(work.Vertices[i].Bulge) > 1e-6)
+                {
+                    newVerts.Add(work.Vertices[i]);
+                    continue;
+                }
+
+                Point2D pPrev = work.Vertices[prevIdx].Position;
+                Point2D pCorner = work.Vertices[i].Position;
+                Point2D pNext = work.Vertices[nextIdx].Position;
+
+                Point2D u1 = Normalize(pPrev - pCorner);
+                Point2D u2 = Normalize(pNext - pCorner);
+                double dot = Math.Max(-1.0, Math.Min(1.0, u1.X * u2.X + u1.Y * u2.Y));
+                double theta = Math.Acos(dot);
+                if (theta <= 1e-3 || Math.Abs(Math.PI - theta) <= 1e-3)
+                {
+                    newVerts.Add(work.Vertices[i]);
+                    continue;
+                }
+
+                double tanDist = radius / Math.Tan(theta * 0.5);
+                // Komşu iki köşe aynı kenarı paylaşıyorsa yarıdan fazlasını tüketmemek için %48 sınırı uygula
+                double maxAllowPrev = pPrev.DistanceTo(pCorner) * 0.495;
+                double maxAllowNext = pNext.DistanceTo(pCorner) * 0.495;
+                if (tanDist > maxAllowPrev || tanDist > maxAllowNext)
+                {
+                    newVerts.Add(work.Vertices[i]);
+                    continue;
+                }
+
+                Point2D t1 = pCorner + u1 * tanDist;
+                Point2D t2 = pCorner + u2 * tanDist;
+                double sweepRad = Math.PI - theta;
+                double cross = (pCorner.X - pPrev.X) * (pNext.Y - pCorner.Y) - (pCorner.Y - pPrev.Y) * (pNext.X - pCorner.X);
+                double bulge = Math.Tan(sweepRad * 0.25) * (cross >= 0.0 ? 1.0 : -1.0);
+
+                newVerts.Add(new PolylineVertex(t1, bulge));
+                newVerts.Add(new PolylineVertex(t2, 0.0));
+                filletedCount++;
+            }
+
+            if (filletedCount == 0)
+                return false;
+
+            resultPoly = new CadPolyline(newVerts, work.IsClosed)
+            {
+                Layer = sourcePoly.Layer,
+                Color = sourcePoly.Color,
+                LineType = sourcePoly.LineType
+            };
+            return true;
+        }
+
+        private static bool TryFilletInvolvingPolyline(
+            CadEntity e1,
+            Point2D pick1,
+            CadEntity e2,
+            Point2D pick2,
+            double radius,
+            out List<CadEntity> toRemove,
+            out List<CadEntity> toAdd)
+        {
+            toRemove = new List<CadEntity>();
+            toAdd = new List<CadEntity>();
+
+            var otherSegmentsPool = new List<CadEntity>();
+            CadEntity prim1 = ExtractPickedSegmentAndRemainder(e1, pick1, otherSegmentsPool);
+            CadEntity prim2 = ExtractPickedSegmentAndRemainder(e2, pick2, otherSegmentsPool);
+            if (prim1 == null || prim2 == null)
+                return false;
+
+            if (!TryBuildFillet(prim1, pick1, prim2, pick2, radius, out _, out List<CadEntity> filletPieces))
+                return false;
+
+            var combineCandidates = new List<CadEntity>(otherSegmentsPool.Count + filletPieces.Count);
+            combineCandidates.AddRange(otherSegmentsPool);
+            combineCandidates.AddRange(filletPieces);
+
+            var joinService = new PeditJoinService();
+            var joined = joinService.JoinEntities(combineCandidates, tolerance: 0.001);
+
+            toRemove.Add(e1);
+            toRemove.Add(e2);
+
+            if (joined.CreatedPolylines.Count > 0)
+            {
+                var joinedSourceSet = new HashSet<CadEntity>(joined.RemovedEntities);
+                foreach (var pl in joined.CreatedPolylines)
+                {
+                    pl.Layer = e1.Layer;
+                    pl.Color = e1.Color;
+                    pl.LineType = e1.LineType;
+                    toAdd.Add(pl);
+                }
+                foreach (var rem in combineCandidates)
+                {
+                    if (!joinedSourceSet.Contains(rem))
+                        toAdd.Add(rem);
+                }
+            }
+            else
+            {
+                toAdd.AddRange(combineCandidates);
+            }
+
+            return toAdd.Count > 0;
+        }
+
+        private static CadEntity ExtractPickedSegmentAndRemainder(CadEntity entity, Point2D pickPt, List<CadEntity> remainderOut)
+        {
+            if (entity is CadLine || entity is CadArc)
+                return entity;
+
+            if (!(entity is CadPolyline origPoly) || origPoly.SegmentCount == 0)
+                return null;
+
+            CadPolyline poly = CreateCleanedPolylineClone(origPoly);
+            int segCount = poly.SegmentCount;
+            if (segCount == 0) return null;
+
+            int hitSeg = FindClosestPolylineSegment(poly, pickPt);
+            if (hitSeg < 0) return null;
+
+            CadEntity chosen = null;
+            for (int s = 0; s < segCount; s++)
+            {
+                CadEntity segEnt = PolylineSegmentToEntity(poly, s);
+                if (segEnt == null) continue;
+                if (s == hitSeg)
+                    chosen = segEnt;
+                else
+                    remainderOut.Add(segEnt);
+            }
+
+            return chosen;
+        }
+
+        private static CadEntity PolylineSegmentToEntity(CadPolyline poly, int segIndex)
+        {
+            poly.GetSegment(segIndex, out Point2D p1, out Point2D p2, out double bulge);
+            if (Math.Abs(bulge) > 1e-6 &&
+                GeometryMath.TryBulgeToArc(p1, p2, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
+            {
+                return new CadArc(c, r, sDeg, eDeg)
+                {
+                    Layer = poly.Layer,
+                    Color = poly.Color,
+                    LineType = poly.LineType
+                };
+            }
+
+            if (p1.DistanceTo(p2) <= 1e-6)
+                return null;
+
+            return new CadLine(p1, p2)
+            {
+                Layer = poly.Layer,
+                Color = poly.Color,
+                LineType = poly.LineType
+            };
+        }
+
+        private static CadPolyline CreateCleanedPolylineClone(CadPolyline src)
+        {
+            var rawVerts = new List<PolylineVertex>(src.Vertices.Count);
+            for (int i = 0; i < src.Vertices.Count; i++)
+            {
+                var v = src.Vertices[i];
+                if (rawVerts.Count > 0 && rawVerts[rawVerts.Count - 1].Position.DistanceTo(v.Position) <= 1e-5)
+                    continue;
+                rawVerts.Add(v);
+            }
+
+            if (src.IsClosed && rawVerts.Count >= 3 &&
+                rawVerts[0].Position.DistanceTo(rawVerts[rawVerts.Count - 1].Position) <= 1e-5)
+            {
+                rawVerts.RemoveAt(rawVerts.Count - 1);
+            }
+
+            // Pedit sonrası aynı doğru üzerinde kalan ara düz düğümleri birleştir ki komşu kenar tespiti şaşmasın!
+            bool merged = true;
+            while (merged && rawVerts.Count >= 3)
+            {
+                merged = false;
+                int limit = src.IsClosed ? rawVerts.Count : (rawVerts.Count - 1);
+                for (int i = src.IsClosed ? 0 : 1; i < limit; i++)
+                {
+                    int prev = (i - 1 + rawVerts.Count) % rawVerts.Count;
+                    int next = (i + 1) % rawVerts.Count;
+                    if (prev == next) break;
+
+                    if (Math.Abs(rawVerts[prev].Bulge) > 1e-6 || Math.Abs(rawVerts[i].Bulge) > 1e-6)
+                        continue;
+
+                    double d = GeometryMath.DistancePointToSegment(rawVerts[i].Position, rawVerts[prev].Position, rawVerts[next].Position, out _);
+                    if (d <= 1e-4)
+                    {
+                        rawVerts.RemoveAt(i);
+                        merged = true;
+                        break;
+                    }
+                }
+            }
+
+            return new CadPolyline(rawVerts, src.IsClosed)
+            {
+                Layer = src.Layer,
+                Color = src.Color,
+                LineType = src.LineType
+            };
+        }
+
+        private static bool TryFilletSamePolyline(
+            CadPolyline origPoly,
+            Point2D pick1,
+            Point2D pick2,
+            double radius,
+            out List<CadEntity> toRemove,
+            out List<CadEntity> toAdd)
+        {
+            toRemove = new List<CadEntity>();
+            toAdd = new List<CadEntity>();
+
+            CadPolyline poly = CreateCleanedPolylineClone(origPoly);
+            int segCount = poly.SegmentCount;
+            if (segCount < 2) return false;
+
+            int s1 = FindClosestPolylineSegment(poly, pick1);
+            int s2 = FindClosestPolylineSegment(poly, pick2);
+            if (s1 < 0 || s2 < 0 || s1 == s2) return false;
+
+            int vCount = poly.Vertices.Count;
+
+            // A) Komşu iki düz segment ise doğrudan tek Polyline içinde hızlı ve temiz güncelle
+            int sharedVertexIdx = -1;
+            int incomingSeg = -1;
+
+            if (poly.IsClosed)
+            {
+                if ((s1 + 1) % vCount == s2) { incomingSeg = s1; sharedVertexIdx = (s1 + 1) % vCount; }
+                else if ((s2 + 1) % vCount == s1) { incomingSeg = s2; sharedVertexIdx = (s2 + 1) % vCount; }
+            }
+            else
+            {
+                if (s1 + 1 == s2) { incomingSeg = s1; sharedVertexIdx = s2; }
+                else if (s2 + 1 == s1) { incomingSeg = s2; sharedVertexIdx = s1; }
+            }
+
+            if (sharedVertexIdx >= 0 &&
+                Math.Abs(poly.Vertices[incomingSeg].Bulge) <= 1e-6 &&
+                Math.Abs(poly.Vertices[sharedVertexIdx].Bulge) <= 1e-6 &&
+                radius > 1e-6)
+            {
+                int prevIdx = incomingSeg;
+                int nextIdx = (sharedVertexIdx + 1) % vCount;
+
+                Point2D pPrev = poly.Vertices[prevIdx].Position;
+                Point2D pCorner = poly.Vertices[sharedVertexIdx].Position;
+                Point2D pNext = poly.Vertices[nextIdx].Position;
+
+                Point2D u1 = Normalize(pPrev - pCorner);
+                Point2D u2 = Normalize(pNext - pCorner);
+                double dot = Math.Max(-1.0, Math.Min(1.0, u1.X * u2.X + u1.Y * u2.Y));
+                double theta = Math.Acos(dot);
+                if (theta > 1e-4 && Math.Abs(Math.PI - theta) > 1e-4)
+                {
+                    double tanDist = radius / Math.Tan(theta * 0.5);
+                    if (tanDist < pPrev.DistanceTo(pCorner) - 1e-5 && tanDist < pNext.DistanceTo(pCorner) - 1e-5)
+                    {
+                        Point2D t1 = pCorner + u1 * tanDist;
+                        Point2D t2 = pCorner + u2 * tanDist;
+                        double sweepRad = Math.PI - theta;
+                        double cross = (pCorner.X - pPrev.X) * (pNext.Y - pCorner.Y) - (pCorner.Y - pPrev.Y) * (pNext.X - pCorner.X);
+                        double bulge = Math.Tan(sweepRad * 0.25) * (cross >= 0.0 ? 1.0 : -1.0);
+
+                        var newVerts = new List<PolylineVertex>(vCount + 1);
+                        for (int i = 0; i < vCount; i++)
+                        {
+                            if (i == sharedVertexIdx)
+                            {
+                                newVerts.Add(new PolylineVertex(t1, bulge));
+                                newVerts.Add(new PolylineVertex(t2, 0.0));
+                            }
+                            else
+                            {
+                                newVerts.Add(poly.Vertices[i]);
+                            }
+                        }
+
+                        var newPoly = new CadPolyline(newVerts, poly.IsClosed)
+                        {
+                            Layer = origPoly.Layer,
+                            Color = origPoly.Color,
+                            LineType = origPoly.LineType
+                        };
+
+                        toRemove.Add(origPoly);
+                        toAdd.Add(newPoly);
+                        return true;
+                    }
+                }
+            }
+
+            // B) Genel Durum: Yaylı (Bulge) segmentler, R=0 ile önceki yay köşesini keskinleştirme
+            //    veya açık Pedit Polyline'ın baş ve son kenarlarını (s=0 ve s=segCount-1) kapatma/yuvarlatma!
+            CadEntity segEnt1 = PolylineSegmentToEntity(poly, s1);
+            CadEntity segEnt2 = PolylineSegmentToEntity(poly, s2);
+            if (segEnt1 == null || segEnt2 == null)
+                return false;
+
+            // Eğer aralarında zaten eski bir fillet yayı olan iki düz kenar R=0 ile keskinleştiriliyorsa aradaki tek yayı düşür
+            int skippedMiddleArcSeg = -1;
+            if (radius <= 1e-6)
+            {
+                int diff = Math.Abs(s1 - s2);
+                if (diff == 2)
+                {
+                    int midSeg = Math.Min(s1, s2) + 1;
+                    if (Math.Abs(poly.Vertices[midSeg].Bulge) > 1e-6)
+                        skippedMiddleArcSeg = midSeg;
+                }
+                else if (poly.IsClosed && ((s1 == 0 && s2 == segCount - 2) || (s2 == 0 && s1 == segCount - 2)))
+                {
+                    if (Math.Abs(poly.Vertices[segCount - 1].Bulge) > 1e-6)
+                        skippedMiddleArcSeg = segCount - 1;
+                }
+            }
+
+            if (!TryBuildFillet(segEnt1, pick1, segEnt2, pick2, radius, out _, out List<CadEntity> filletOut))
+                return false;
+
+            var pool = new List<CadEntity>(segCount + 2);
+            for (int s = 0; s < segCount; s++)
+            {
+                if (s == s1 || s == s2 || s == skippedMiddleArcSeg)
+                    continue;
+                var se = PolylineSegmentToEntity(poly, s);
+                if (se != null)
+                    pool.Add(se);
+            }
+            pool.AddRange(filletOut);
+
+            var joiner = new PeditJoinService();
+            var joinedRes = joiner.JoinEntities(pool, tolerance: 0.001);
+
+            toRemove.Add(origPoly);
+            if (joinedRes.CreatedPolylines.Count > 0)
+            {
+                var usedSet = new HashSet<CadEntity>(joinedRes.RemovedEntities);
+                foreach (var pl in joinedRes.CreatedPolylines)
+                {
+                    pl.Layer = origPoly.Layer;
+                    pl.Color = origPoly.Color;
+                    pl.LineType = origPoly.LineType;
+                    toAdd.Add(pl);
+                }
+                foreach (var p in pool)
+                {
+                    if (!usedSet.Contains(p))
+                        toAdd.Add(p);
+                }
+            }
+            else
+            {
+                toAdd.AddRange(pool);
+            }
+
+            return toAdd.Count > 0;
         }
 
         private static bool TryFilletLineLine(
@@ -240,14 +766,12 @@ namespace NMDRAW.Tools.Modify
 
             Point2D corner = infHits[0];
 
-            // Hangi uçların korunacağını belirle (t_pick ile t_corner karşılaştırması)
             Point2D keptEnd1 = ChooseKeptLineEndpoint(l1, pick1, corner);
             Point2D keptEnd2 = ChooseKeptLineEndpoint(l2, pick2, corner);
 
             if (keptEnd1.DistanceTo(corner) <= 1e-6 || keptEnd2.DistanceTo(corner) <= 1e-6)
                 return false;
 
-            // R == 0: Tam köşede uzat / buda (keskin köşe kapatma)
             if (radius <= 1e-6)
             {
                 var nl1 = CreateTrimmedLinePreservingOrder(l1, keptEnd1, corner);
@@ -262,12 +786,11 @@ namespace NMDRAW.Tools.Modify
                 return true;
             }
 
-            // R > 0: Teğet yay + taşan uçları buda
             Point2D u1 = Normalize(keptEnd1 - corner);
             Point2D u2 = Normalize(keptEnd2 - corner);
 
             double dot = Math.Max(-1.0, Math.Min(1.0, u1.X * u2.X + u1.Y * u2.Y));
-            double theta = Math.Acos(dot); // (0, PI)
+            double theta = Math.Acos(dot);
             if (theta <= 1e-4 || Math.Abs(Math.PI - theta) <= 1e-4)
                 return false;
 
@@ -275,7 +798,6 @@ namespace NMDRAW.Tools.Modify
             double tanDist = radius / Math.Tan(halfTheta);
             double cenDist = radius / Math.Sin(halfTheta);
 
-            // Teğet noktası korunan ucu aşmamalı
             if (tanDist >= keptEnd1.DistanceTo(corner) - 1e-5 || tanDist >= keptEnd2.DistanceTo(corner) - 1e-5)
                 return false;
 
@@ -319,7 +841,6 @@ namespace NMDRAW.Tools.Modify
 
             if (radius <= 1e-6)
             {
-                // R=0: Doğruyu ve yayı en yakın kesişim noktasında buda/uzat
                 var hits = IntersectionSolver.IntersectLineArc(line.Start, line.End, arc.Center, arc.Radius, arc.StartAngle, arc.EndAngle, extendLine: true, extendArc: true);
                 if (hits.Count == 0) return false;
 
@@ -336,7 +857,6 @@ namespace NMDRAW.Tools.Modify
                 return true;
             }
 
-            // R > 0: Doğrunun ±R paralel ötelenmiş doğruları ile yayın (R_arc ± R) çemberlerinin kesişimi = olası fillet merkezleri
             double dx = line.End.X - line.Start.X;
             double dy = line.End.Y - line.Start.Y;
             double len = Math.Sqrt(dx * dx + dy * dy);
@@ -370,14 +890,12 @@ namespace NMDRAW.Tools.Modify
 
             foreach (var cf in candidateCenters)
             {
-                // Doğru üzerindeki teğet dik izdüşümü
                 GeometryMath.DistancePointToSegment(cf, line.Start - (line.End - line.Start) * 100.0, line.End + (line.End - line.Start) * 100.0, out Point2D tLine);
                 double dArcCenter = arc.Center.DistanceTo(cf);
                 if (dArcCenter <= 1e-6) continue;
                 Point2D tArc = Point2D.Polar(arc.Center, arc.Radius, arc.Center.AngleToDegrees(cf));
                 if (Math.Abs(cf.DistanceTo(tArc) - radius) > 1e-3)
                 {
-                    // İç teğet durumu
                     tArc = Point2D.Polar(arc.Center, arc.Radius, cf.AngleToDegrees(arc.Center));
                 }
                 if (Math.Abs(cf.DistanceTo(tArc) - radius) > 1e-3)
@@ -508,100 +1026,6 @@ namespace NMDRAW.Tools.Modify
             return true;
         }
 
-        private static bool TryFilletSamePolyline(
-            CadPolyline poly,
-            Point2D pick1,
-            Point2D pick2,
-            double radius,
-            out List<CadEntity> toRemove,
-            out List<CadEntity> toAdd)
-        {
-            toRemove = new List<CadEntity>();
-            toAdd = new List<CadEntity>();
-
-            int segCount = poly.SegmentCount;
-            if (segCount < 2) return false;
-
-            int s1 = FindClosestPolylineSegment(poly, pick1);
-            int s2 = FindClosestPolylineSegment(poly, pick2);
-            if (s1 < 0 || s2 < 0 || s1 == s2) return false;
-
-            // Komşu iki düz segment mi?
-            int vCount = poly.Vertices.Count;
-            int sharedVertexIdx = -1;
-            int incomingSeg = -1;
-
-            if ((s1 + 1) % vCount == s2 && (poly.IsClosed || s1 + 1 < vCount))
-            {
-                incomingSeg = s1;
-                sharedVertexIdx = (s1 + 1) % vCount;
-            }
-            else if ((s2 + 1) % vCount == s1 && (poly.IsClosed || s2 + 1 < vCount))
-            {
-                incomingSeg = s2;
-                sharedVertexIdx = (s2 + 1) % vCount;
-            }
-
-            if (sharedVertexIdx < 0)
-                return false;
-
-            int prevIdx = incomingSeg;
-            int nextIdx = (sharedVertexIdx + 1) % vCount;
-
-            if (Math.Abs(poly.Vertices[prevIdx].Bulge) > 1e-6 || Math.Abs(poly.Vertices[sharedVertexIdx].Bulge) > 1e-6)
-                return false;
-
-            Point2D pPrev = poly.Vertices[prevIdx].Position;
-            Point2D pCorner = poly.Vertices[sharedVertexIdx].Position;
-            Point2D pNext = poly.Vertices[nextIdx].Position;
-
-            if (radius <= 1e-6)
-                return false;
-
-            Point2D u1 = Normalize(pPrev - pCorner);
-            Point2D u2 = Normalize(pNext - pCorner);
-            double dot = Math.Max(-1.0, Math.Min(1.0, u1.X * u2.X + u1.Y * u2.Y));
-            double theta = Math.Acos(dot);
-            if (theta <= 1e-4 || Math.Abs(Math.PI - theta) <= 1e-4)
-                return false;
-
-            double tanDist = radius / Math.Tan(theta * 0.5);
-            if (tanDist >= pPrev.DistanceTo(pCorner) - 1e-5 || tanDist >= pNext.DistanceTo(pCorner) - 1e-5)
-                return false;
-
-            Point2D t1 = pCorner + u1 * tanDist;
-            Point2D t2 = pCorner + u2 * tanDist;
-
-            // Bulge işareti: t1 -> t2 dönüş yönüne göre tan((PI - theta)/4)
-            double sweepRad = Math.PI - theta;
-            double cross = (pCorner.X - pPrev.X) * (pNext.Y - pCorner.Y) - (pCorner.Y - pPrev.Y) * (pNext.X - pCorner.X);
-            double bulge = Math.Tan(sweepRad * 0.25) * (cross >= 0.0 ? 1.0 : -1.0);
-
-            var newVerts = new List<PolylineVertex>();
-            for (int i = 0; i < vCount; i++)
-            {
-                if (i == sharedVertexIdx)
-                {
-                    newVerts.Add(new PolylineVertex(t1, bulge));
-                    newVerts.Add(new PolylineVertex(t2, 0.0));
-                }
-                else
-                {
-                    newVerts.Add(poly.Vertices[i]);
-                }
-            }
-
-            var newPoly = new CadPolyline(newVerts, poly.IsClosed)
-            {
-                Layer = poly.Layer,
-                Color = poly.Color
-            };
-
-            toRemove.Add(poly);
-            toAdd.Add(newPoly);
-            return true;
-        }
-
         private static int FindClosestPolylineSegment(CadPolyline poly, Point2D pt)
         {
             int best = -1;
@@ -609,8 +1033,18 @@ namespace NMDRAW.Tools.Modify
             int segs = poly.SegmentCount;
             for (int i = 0; i < segs; i++)
             {
-                poly.GetSegment(i, out Point2D a, out Point2D b, out _);
-                double d = GeometryMath.DistancePointToSegment(pt, a, b, out _);
+                poly.GetSegment(i, out Point2D a, out Point2D b, out double bulge);
+                double d;
+                if (Math.Abs(bulge) > 1e-6 &&
+                    GeometryMath.TryBulgeToArc(a, b, bulge, out Point2D c, out double r, out double sDeg, out double eDeg))
+                {
+                    d = GeometryMath.DistancePointToArc(pt, c, r, sDeg, eDeg, out _);
+                }
+                else
+                {
+                    d = GeometryMath.DistancePointToSegment(pt, a, b, out _);
+                }
+
                 if (d < minD)
                 {
                     minD = d;
@@ -639,6 +1073,7 @@ namespace NMDRAW.Tools.Modify
                 : new CadLine(newEndpoint, original.End);
             res.Layer = original.Layer;
             res.Color = original.Color;
+            res.LineType = original.LineType;
             return res;
         }
 
@@ -667,6 +1102,7 @@ namespace NMDRAW.Tools.Modify
 
             res.Layer = arc.Layer;
             res.Color = arc.Color;
+            res.LineType = arc.LineType;
             return res;
         }
 
@@ -692,9 +1128,12 @@ namespace NMDRAW.Tools.Modify
             return len > 1e-9 ? new Point2D(v.X / len, v.Y / len) : new Point2D(1.0, 0.0);
         }
 
+        #endregion
+
         public void RenderPreview(SKCanvas canvas, ViewportCamera camera)
         {
-            if (_step == Step.PickSecond && _previewEntities != null && _previewEntities.Count > 0)
+            if ((_step == Step.PickSecond || _step == Step.PickWholePolyline) &&
+                _previewEntities != null && _previewEntities.Count > 0)
             {
                 if (_previewRemovedOriginals != null)
                 {
@@ -702,7 +1141,9 @@ namespace NMDRAW.Tools.Modify
                         SkiaCanvasRenderer.DrawSingleEntity(canvas, camera, oldEnt, DiscardedStubPaint);
                 }
                 ModifySelectionHelper.RenderGhostEntities(canvas, camera, _previewEntities);
-                string badge = string.Format(CultureInfo.InvariantCulture, "Fillet R={0:F3}", _lastRadius);
+                string badge = _step == Step.PickWholePolyline
+                    ? string.Format(CultureInfo.InvariantCulture, "Tüm Köşeler R={0:0.###}", _lastRadius)
+                    : string.Format(CultureInfo.InvariantCulture, "Fillet R={0:0.###}", _lastRadius);
                 ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, badge);
             }
         }

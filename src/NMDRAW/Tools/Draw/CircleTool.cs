@@ -107,7 +107,16 @@ namespace NMDRAW.Tools.Draw
                 return true;
             }
 
-            if (CommandInputParser.TryParseDouble(trimmed, out double val) && val > 1e-7)
+            // Doğrudan "D100" veya "Ø100" yazarak tek adımda çap girme kolaylığı
+            if ((trimmed.StartsWith("D", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("Ø", StringComparison.Ordinal)) &&
+                trimmed.Length > 1 &&
+                CommandInputParser.TryParseLengthMm(trimmed.Substring(1), out double directDiam, 1.0) && directDiam > 1e-7)
+            {
+                CommitCircle(directDiam * 0.5);
+                return true;
+            }
+
+            if (CommandInputParser.TryParseLengthMm(trimmed, out double val, 1.0) && val > 1e-7)
             {
                 double radius = _diameterMode ? val * 0.5 : val;
                 CommitCircle(radius);

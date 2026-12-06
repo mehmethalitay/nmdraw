@@ -39,12 +39,56 @@ namespace NMDRAW.Tools.Modify
         private SKPoint _cursorScreen;
         private CadPolyline _existingSheetBorderToReplace;
 
-        public double SheetWidth { get; set; } = 1000.0;
-        public double SheetHeight { get; set; } = 500.0;
-        public double PartSpacing { get; set; } = 2.0;
-        public double EdgeMargin { get; set; } = 5.0;
-        public NestRotationMode RotationMode { get; set; } = NestRotationMode.AllAnglesInterlock;
-        public bool CreateSheetBorder { get; set; } = true;
+        public static double DefaultSheetWidth { get; set; } = 1000.0;
+        public static double DefaultSheetHeight { get; set; } = 500.0;
+        public static double DefaultPartSpacing { get; set; } = 2.0;
+        public static double DefaultEdgeMargin { get; set; } = 5.0;
+        public static NestRotationMode DefaultRotationMode { get; set; } = NestRotationMode.AllAnglesInterlock;
+        public static bool DefaultCreateSheetBorder { get; set; } = true;
+
+        private double _sheetWidth = DefaultSheetWidth;
+        private double _sheetHeight = DefaultSheetHeight;
+        private double _partSpacing = DefaultPartSpacing;
+        private double _edgeMargin = DefaultEdgeMargin;
+        private NestRotationMode _rotationMode = DefaultRotationMode;
+        private bool _createSheetBorder = DefaultCreateSheetBorder;
+
+        public double SheetWidth
+        {
+            get => _sheetWidth;
+            set { _sheetWidth = Math.Max(1.0, value); DefaultSheetWidth = _sheetWidth; }
+        }
+
+        public double SheetHeight
+        {
+            get => _sheetHeight;
+            set { _sheetHeight = Math.Max(1.0, value); DefaultSheetHeight = _sheetHeight; }
+        }
+
+        public double PartSpacing
+        {
+            get => _partSpacing;
+            set { _partSpacing = Math.Max(0.0, value); DefaultPartSpacing = _partSpacing; }
+        }
+
+        public double EdgeMargin
+        {
+            get => _edgeMargin;
+            set { _edgeMargin = Math.Max(0.0, value); DefaultEdgeMargin = _edgeMargin; }
+        }
+
+        public NestRotationMode RotationMode
+        {
+            get => _rotationMode;
+            set { _rotationMode = value; DefaultRotationMode = value; }
+        }
+
+        public bool CreateSheetBorder
+        {
+            get => _createSheetBorder;
+            set { _createSheetBorder = value; DefaultCreateSheetBorder = value; }
+        }
+
         public Point2D SheetOrigin { get; set; } = Point2D.Zero;
 
         public NestingResult CurrentPreviewResult { get; private set; }
@@ -109,6 +153,12 @@ namespace NMDRAW.Tools.Modify
             _selHelper = new ModifySelectionHelper(context);
             _existingSheetBorderToReplace = null;
             CurrentPreviewResult = null;
+            _sheetWidth = DefaultSheetWidth;
+            _sheetHeight = DefaultSheetHeight;
+            _partSpacing = DefaultPartSpacing;
+            _edgeMargin = DefaultEdgeMargin;
+            _rotationMode = DefaultRotationMode;
+            _createSheetBorder = DefaultCreateSheetBorder;
             _ctx.LogMessage("Komut: NEST (En İyi Yerleştirme / Kaç Adet Çıkar?)");
 
             var preSelected = _ctx.Document.GetSelectedEntities();
