@@ -1,12 +1,12 @@
 <Window x:Class="NMDRAW.UI.ShapeLibraryDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NMDRAW — Hazır Şekil Kütüphanesi"
+        Title="NMDRAW — Hazır Şekil &amp; Emoji Kütüphanesi"
         Icon="/NMDRAW;component/Assets/nmdraw.ico"
-        Width="860"
-        Height="610"
-        MinWidth="760"
-        MinHeight="500"
+        Width="960"
+        Height="660"
+        MinWidth="820"
+        MinHeight="520"
         WindowStartupLocation="CenterOwner"
         Background="#1E1E1E"
         KeyDown="Window_KeyDown">
@@ -32,7 +32,8 @@
                            Margin="0,0,8,0"
                            VerticalAlignment="Center"
                            RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <TextBlock Text="HAZIR ŞEKİL KÜTÜPHANESİ (58 KAPALI KONTUR ŞEKİL)"
+                    <TextBlock x:Name="LblHeaderTitle"
+                               Text="HAZIR ŞEKİL &amp; EMOJİ KÜTÜPHANESİ (400+ KAPALI KONTUR ŞEKİL)"
                                Foreground="#33CCFF"
                                FontWeight="Bold"
                                FontSize="13.5"
@@ -40,13 +41,13 @@
                 </StackPanel>
                 <TextBlock x:Name="LblCountBadge"
                            Grid.Column="1"
-                           Text="58 şekil hazır • Çift tıklayarak doğrudan yerleştirebilirsiniz"
+                           Text="Çift tıklayarak doğrudan tuvale yerleştirebilirsiniz"
                            Foreground="#9CA3AF"
                            FontSize="11.5"
                            VerticalAlignment="Center"/>
             </Grid>
 
-            <!-- Arama ve Kategori Çubuğu -->
+            <!-- Arama, Kategori ve Özel Emoji Giriş Çubuğu -->
             <Border Grid.Row="1"
                     Background="#16181D"
                     BorderBrush="#333842"
@@ -57,10 +58,14 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="210"/>
-                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="235"/>
+                        <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="68"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
@@ -74,7 +79,7 @@
                              VerticalContentAlignment="Center"
                              Style="{StaticResource DarkInputBoxStyle}"
                              FontFamily="Segoe UI"
-                             ToolTip="Şekil adı veya anahtar kelime yazın (örn: kalp, yıldız, hilal, flanş, ok, lale, çark)"
+                             ToolTip="Şekil veya emoji arayın (örn: kalp, yıldız, aslan, kahve, araba, gitar, gülen, burç, flanş)"
                              TextChanged="TxtSearch_TextChanged"/>
 
                     <Button Grid.Column="5"
@@ -82,12 +87,32 @@
                             Style="{StaticResource CadToolButtonStyle}"
                             Height="25"
                             Padding="8,2"
-                            Margin="6,0,0,0"
+                            Margin="5,0,0,0"
                             Click="BtnClearSearch_Click"/>
+
+                    <TextBlock Grid.Column="7" Text="Özel Emoji:" Foreground="#FACC15" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,5,0" ToolTip="Win + . (Nokta) tuşuyla istediğiniz herhangi bir emojiyi veya sembolü buraya yazıp doğrudan çizime dönüştürebilirsiniz"/>
+                    <TextBox x:Name="TxtCustomEmoji"
+                             Grid.Column="8"
+                             Height="26"
+                             VerticalContentAlignment="Center"
+                             HorizontalContentAlignment="Center"
+                             FontSize="14"
+                             Style="{StaticResource DarkInputBoxStyle}"
+                             FontFamily="Segoe UI Emoji, Segoe UI Symbol, Segoe UI"
+                             ToolTip="İstediğiniz emoji veya sembolü buraya yapıştırın (Win + .)"/>
+                    <Button Grid.Column="9"
+                            Content="⚡ Çevir"
+                            Style="{StaticResource CadToolButtonStyle}"
+                            Foreground="#FACC15"
+                            Height="25"
+                            Padding="8,2"
+                            Margin="5,0,0,0"
+                            ToolTip="Yazılan özel emojiyi kapalı vektör kontura çevirip tuvale yerleştir"
+                            Click="BtnCustomEmoji_Click"/>
                 </Grid>
             </Border>
 
-            <!-- Görsel Şekil Galerisi -->
+            <!-- Görsel Şekil ve Emoji Galerisi -->
             <Border Grid.Row="2"
                     Background="#14161B"
                     BorderBrush="#2E323C"
@@ -120,7 +145,7 @@
                                    FontWeight="Bold"
                                    FontSize="12"
                                    VerticalAlignment="Center"
-                                   MinWidth="175"
+                                   MinWidth="205"
                                    Margin="0,0,10,0"/>
 
                         <TextBlock Text="Genişlik (X):" Foreground="#D1D5DB" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,5,0"/>

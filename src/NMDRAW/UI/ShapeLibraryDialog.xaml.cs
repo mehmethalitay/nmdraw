@@ -10,19 +10,35 @@ using System.Windows.Shapes;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Tools;
+using WpfGeometry = System.Windows.Media.Geometry;
 
 namespace NMDRAW.UI
 {
     public partial class ShapeLibraryDialog : Window
     {
+        private static readonly Dictionary<string, WpfGeometry> _previewCache =
+            new Dictionary<string, WpfGeometry>(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly SolidColorBrush CardNormalBgBrush = CreateFrozenBrush(0x20, 0x23, 0x2B);
+        private static readonly SolidColorBrush CardActiveBgBrush = CreateFrozenBrush(0x1E, 0x33, 0x4A);
+        private static readonly SolidColorBrush CardNormalBorderBrush = CreateFrozenBrush(0x34, 0x39, 0x46);
+        private static readonly SolidColorBrush CardActiveBorderBrush = CreateFrozenBrush(0xFA, 0xCC, 0x15);
+        private static readonly SolidColorBrush CadIconStrokeBrush = CreateFrozenBrush(0x38, 0xBD, 0xF8);
+        private static readonly SolidColorBrush EmojiIconStrokeBrush = CreateFrozenBrush(0xFA, 0xCC, 0x15);
+        private static readonly SolidColorBrush EmojiIconFillBrush = CreateFrozenAlphaBrush(0x28, 0xFA, 0xCC, 0x15);
+        private static readonly SolidColorBrush TitleTextBrush = CreateFrozenBrush(0xF3, 0xF4, 0xF6);
+
         private static string _lastPresetId = "heart_classic";
+        private static string _lastCategory = "Tümü";
         private static double _lastWidthMm = 100.0;
         private static double _lastHeightMm = 92.0;
         private static double _lastRotationDeg = 0.0;
         private static bool _hasSavedSession;
 
         private readonly Dictionary<string, Border> _cardBorders = new Dictionary<string, Border>(StringComparer.OrdinalIgnoreCase);
+        private Border _highlightedCard;
         private bool _suppressAspectSync;
+        private bool _suppressFilterEvents;
 
         public ShapePresetDefinition SelectedPreset { get; private set; }
         public double SelectedWidthMm { get; private set; } = 100.0;
@@ -32,6 +48,13 @@ namespace NMDRAW.UI
         public ShapeLibraryDialog()
         {
             InitializeComponent();
+
+            int total = ShapeLibraryService.AllPresets.Count;
+            LblHeaderTitle.Text = string.Format(
+                CultureInfo.InvariantCulture,
+                "HAZIR ŞEKİL & EMOJİ KÜTÜPHANESİ ({0} KAPALI KONTUR ŞEKİL)",
+                total);
+
             PopulateCategories();
 
             var initial = ShapeLibraryService.FindById(_lastPresetId);
@@ -50,11 +73,29 @@ namespace NMDRAW.UI
             Loaded += (_, __) => TxtSearch.Focus();
         }
 
+        private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+        {
+            var br = new SolidColorBrush(Color.FromRgb(r, g, b));
+            br.Freeze();
+            return br;
+        }
+
+        private static SolidColorBrush CreateFrozenAlphaBrush(byte a, byte r, byte g, byte b)
+        {
+            var br = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            br.Freeze();
+            return br;
+        }
+
         private void PopulateCategories()
         {
+            _suppressFilterEvents = true;
             CmbCategory.Items.Clear();
-            foreach (string cat in ShapeLibraryService.Categories)
+            int selIdx = 0;
+            var cats = ShapeLibraryService.Categories;
+            for (int i = 0; i < cats.Count; i++)
             {
+                string cat = cats[i];
                 int count = string.Equals(cat, "Tümü", StringComparison.OrdinalIgnoreCase)
                     ? ShapeLibraryService.AllPresets.Count
                     : ShapeLibraryService.AllPresets.Count(p => string.Equals(p.Category, cat, StringComparison.OrdinalIgnoreCase));
@@ -63,8 +104,11 @@ namespace NMDRAW.UI
                     Content = string.Format(CultureInfo.InvariantCulture, "{0} ({1})", cat, count),
                     Tag = cat
                 });
+                if (string.Equals(cat, _lastCategory, StringComparison.OrdinalIgnoreCase))
+                    selIdx = i;
             }
-            CmbCategory.SelectedIndex = 0;
+            CmbCategory.SelectedIndex = selIdx;
+            _suppressFilterEvents = false;
         }
 
         private void RebuildGallery()
@@ -72,14 +116,17 @@ namespace NMDRAW.UI
             if (GalleryWrapPanel == null) return;
 
             string cat = (CmbCategory.SelectedItem as ComboBoxItem)?.Tag as string ?? "Tümü";
+            _lastCategory = cat;
             string query = TxtSearch?.Text ?? string.Empty;
             var filtered = ShapeLibraryService.Filter(cat, query);
 
             GalleryWrapPanel.Children.Clear();
             _cardBorders.Clear();
+            _highlightedCard = null;
 
-            foreach (var preset in filtered)
+            for (int i = 0; i < filtered.Count; i++)
             {
+                var preset = filtered[i];
                 var card = CreateShapeCard(preset);
                 _cardBorders[preset.Id] = card;
                 GalleryWrapPanel.Children.Add(card);
@@ -102,15 +149,17 @@ namespace NMDRAW.UI
 
         private Border CreateShapeCard(ShapePresetDefinition preset)
         {
+            bool isEmoji = preset.EmojiCodepoint > 0;
+
             var border = new Border
             {
-                Width = 126,
-                Height = 104,
-                Margin = new Thickness(4),
-                Padding = new Thickness(6, 6, 6, 5),
+                Width = 114,
+                Height = 98,
+                Margin = new Thickness(3.5),
+                Padding = new Thickness(5, 5, 5, 4),
                 CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Color.FromRgb(0x20, 0x23, 0x2B)),
-                BorderBrush = new SolidColorBrush(Color.FromRgb(0x34, 0x39, 0x46)),
+                Background = CardNormalBgBrush,
+                BorderBrush = CardNormalBorderBrush,
                 BorderThickness = new Thickness(1.2),
                 Cursor = Cursors.Hand,
                 ToolTip = string.Format(
@@ -126,17 +175,18 @@ namespace NMDRAW.UI
 
             var iconHost = new Grid
             {
-                Width = 58,
-                Height = 54,
+                Width = 54,
+                Height = 50,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 1, 0, 5)
+                Margin = new Thickness(0, 1, 0, 4)
             };
 
             var path = new Path
             {
-                Data = BuildPreviewGeometry(preset, 50.0, 48.0),
-                Stroke = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)),
-                StrokeThickness = 1.6,
+                Data = GetOrCreatePreviewGeometry(preset, 46.0, 44.0),
+                Stroke = isEmoji ? EmojiIconStrokeBrush : CadIconStrokeBrush,
+                Fill = isEmoji ? EmojiIconFillBrush : null,
+                StrokeThickness = isEmoji ? 1.25 : 1.55,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -145,11 +195,11 @@ namespace NMDRAW.UI
             var title = new TextBlock
             {
                 Text = preset.Name,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xF3, 0xF4, 0xF6)),
-                FontSize = 10.5,
+                Foreground = TitleTextBrush,
+                FontSize = 10.0,
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 30,
+                MaxHeight = 28,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
 
@@ -171,7 +221,45 @@ namespace NMDRAW.UI
             return border;
         }
 
-        private static System.Windows.Media.Geometry BuildPreviewGeometry(ShapePresetDefinition preset, double boxW, double boxH)
+        private static WpfGeometry GetOrCreatePreviewGeometry(ShapePresetDefinition preset, double boxW, double boxH)
+        {
+            if (_previewCache.TryGetValue(preset.Id, out WpfGeometry cached))
+                return cached;
+
+            WpfGeometry created = preset.EmojiCodepoint > 0
+                ? BuildFastEmojiPreviewGeometry(preset.EmojiCodepoint, boxW, boxH)
+                : BuildCadEntityPreviewGeometry(preset, boxW, boxH);
+
+            _previewCache[preset.Id] = created;
+            return created;
+        }
+
+        private static WpfGeometry BuildFastEmojiPreviewGeometry(int codepoint, double boxW, double boxH)
+        {
+            if (!EmojiGlyphContourProvider.TryGetRawGlyphGeometry(codepoint, out WpfGeometry raw) || raw.Bounds.IsEmpty)
+                return WpfGeometry.Empty;
+
+            Rect b = raw.Bounds;
+            if (b.Width < 1e-4 || b.Height < 1e-4)
+                return WpfGeometry.Empty;
+
+            double scale = Math.Min(boxW / b.Width, boxH / b.Height);
+            double cx = b.Left + b.Width * 0.5;
+            double cy = b.Top + b.Height * 0.5;
+
+            var tg = new TransformGroup();
+            tg.Children.Add(new TranslateTransform(-cx, -cy));
+            tg.Children.Add(new ScaleTransform(scale, scale));
+            tg.Children.Add(new TranslateTransform(boxW * 0.5, boxH * 0.5));
+            tg.Freeze();
+
+            WpfGeometry clone = raw.Clone();
+            clone.Transform = tg;
+            if (clone.CanFreeze) clone.Freeze();
+            return clone;
+        }
+
+        private static WpfGeometry BuildCadEntityPreviewGeometry(ShapePresetDefinition preset, double boxW, double boxH)
         {
             var entities = preset.BuildEntities(Point2D.Zero, preset.DefaultWidthMm, preset.DefaultHeightMm, 0.0);
             var bounds = BoundingBox2D.Empty;
@@ -180,7 +268,10 @@ namespace NMDRAW.UI
 
             var sg = new StreamGeometry();
             if (bounds.IsEmpty || bounds.Width < 1e-6 || bounds.Height < 1e-6)
+            {
+                sg.Freeze();
                 return sg;
+            }
 
             double scale = Math.Min(boxW / bounds.Width, boxH / bounds.Height);
             Point2D c = bounds.Center;
@@ -265,26 +356,63 @@ namespace NMDRAW.UI
 
         private void UpdateCardHighlight()
         {
-            foreach (var kv in _cardBorders)
+            if (_highlightedCard != null)
             {
-                bool active = SelectedPreset != null && string.Equals(kv.Key, SelectedPreset.Id, StringComparison.OrdinalIgnoreCase);
-                kv.Value.Background = active
-                    ? new SolidColorBrush(Color.FromRgb(0x1E, 0x33, 0x4A))
-                    : new SolidColorBrush(Color.FromRgb(0x20, 0x23, 0x2B));
-                kv.Value.BorderBrush = active
-                    ? new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15))
-                    : new SolidColorBrush(Color.FromRgb(0x34, 0x39, 0x46));
-                kv.Value.BorderThickness = active ? new Thickness(2.0) : new Thickness(1.2);
+                _highlightedCard.Background = CardNormalBgBrush;
+                _highlightedCard.BorderBrush = CardNormalBorderBrush;
+                _highlightedCard.BorderThickness = new Thickness(1.2);
+                _highlightedCard = null;
+            }
+
+            if (SelectedPreset != null && _cardBorders.TryGetValue(SelectedPreset.Id, out Border target))
+            {
+                target.Background = CardActiveBgBrush;
+                target.BorderBrush = CardActiveBorderBrush;
+                target.BorderThickness = new Thickness(2.0);
+                _highlightedCard = target;
             }
         }
 
-        private void CmbCategory_SelectionChanged(object sender, SelectionChangedEventArgs e) => RebuildGallery();
-        private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => RebuildGallery();
+        private void CmbCategory_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressFilterEvents) return;
+            RebuildGallery();
+        }
+
+        private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressFilterEvents) return;
+            RebuildGallery();
+        }
 
         private void BtnClearSearch_Click(object sender, RoutedEventArgs e)
         {
+            _suppressFilterEvents = true;
             TxtSearch.Text = string.Empty;
             CmbCategory.SelectedIndex = 0;
+            _suppressFilterEvents = false;
+            RebuildGallery();
+        }
+
+        private void BtnCustomEmoji_Click(object sender, RoutedEventArgs e)
+        {
+            string raw = (TxtCustomEmoji?.Text ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(raw))
+            {
+                MessageBox.Show(this, "Lütfen önce kutuya bir emoji veya sembol yazın (Windows + Nokta [.] tuşuyla emoji klavyesini açabilirsiniz).", "Özel Emoji", MessageBoxButton.OK, MessageBoxImage.Information);
+                TxtCustomEmoji?.Focus();
+                return;
+            }
+
+            var custom = ShapeLibraryService.CreateCustomEmojiPreset(raw);
+            if (custom == null)
+            {
+                MessageBox.Show(this, "Bu karakter için geçerli vektör kontur bulunamadı.", "Özel Emoji", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            SelectPreset(custom, applyDefaultSize: true);
+            ConfirmAndClose();
         }
 
         private void TxtWidth_TextChanged(object sender, TextChangedEventArgs e)
@@ -348,7 +476,8 @@ namespace NMDRAW.UI
             SelectedHeightMm = TryParseMmOrCm(TxtHeight.Text, out double h) ? h : SelectedPreset.DefaultHeightMm;
             SelectedRotationDeg = CommandInputParser.TryParseDouble(TxtRotation.Text, out double rot) ? rot : 0.0;
 
-            _lastPresetId = SelectedPreset.Id;
+            if (!SelectedPreset.Id.StartsWith("custom_emoji_", StringComparison.OrdinalIgnoreCase))
+                _lastPresetId = SelectedPreset.Id;
             _lastWidthMm = SelectedWidthMm;
             _lastHeightMm = SelectedHeightMm;
             _lastRotationDeg = SelectedRotationDeg;
@@ -372,6 +501,11 @@ namespace NMDRAW.UI
             {
                 DialogResult = false;
                 Close();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && ReferenceEquals(Keyboard.FocusedElement, TxtCustomEmoji))
+            {
+                BtnCustomEmoji_Click(this, new RoutedEventArgs());
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter && !(Keyboard.FocusedElement is Button))

@@ -1580,6 +1580,8 @@ namespace NMDRAW.UI
                 case "SEKILLER":
                 case "SHAPE":
                 case "SHAPES":
+                case "EMOJI":
+                case "EMOJILER":
                     OpenShapeLibraryAndActivateStamp();
                     break;
 

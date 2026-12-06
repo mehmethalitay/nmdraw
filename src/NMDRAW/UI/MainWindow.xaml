@@ -152,7 +152,7 @@
                                     </StackPanel>
                                 </Button>
 
-                                <Button x:Name="BtnShapes" Style="{StaticResource RibbonHomeButtonStyle}" Width="43" ToolTip="Hazır Şekil Kütüphanesi (Kalp, Yıldız, Hilal, Ay-Yıldız, Flanş, Ok vb. 58 Kapalı Şekil) — Komut: SEKIL" Click="BtnShapes_Click">
+                                <Button x:Name="BtnShapes" Style="{StaticResource RibbonHomeButtonStyle}" Width="43" ToolTip="Hazır Şekil &amp; Emoji Kütüphanesi (Kalp, Yıldız, Hilal, Emojiler, Hayvanlar, Semboller vb. 400+ Kapalı Şekil) — Komut: SEKIL / EMOJI" Click="BtnShapes_Click">
                                     <StackPanel>
                                         <TextBlock Text="★" FontSize="16" Foreground="#FACC15" HorizontalAlignment="Center"/>
                                         <TextBlock Text="Şekiller" FontSize="9.5" Foreground="#FACC15" HorizontalAlignment="Center" Margin="0,2,0,0"/>

@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.7",
-    "publishedAt":  "2026-12-06T03:06:06+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.7/NMDRAW-Release.zip",
-    "sha256":  "2118e25d1a7c0777a948067c72298062ef6197bab010a36d0060f830e7713827",
-    "notes":  "Tek birleşik Giriş sekmesi (\u003c1250 px), doğrudan En,Boy (virgül ve EnxBoy) ölçülü Rectangle çizimi, tam Pedit/Polyline Fillet desteği, 58 adet kapalı kontur Hazır Şekil Kütüphanesi, profillerde kalıcı Dizilim (NEST) ve Fillet ayarları ve sağ panelde canlı grup seçim ListBox sistemi eklendi."
+    "version":  "1.8.8",
+    "publishedAt":  "2026-12-06T13:58:58+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.8/NMDRAW-Release.zip",
+    "sha256":  "83c2021e20ff408fe477a6d362fbbe93d91b72d089d2897611a95991ba3f5078",
+    "notes":  "Hazır Şekil Kütüphanesi vektörel Unicode Emojiler (Yüzler, Eller, Kalpler, Hayvanlar, Doğa, Yiyecek, Araçlar, Müzik, Spor ve Burçlar) ve yeni CAD profilleriyle toplam 456 adet kapalı kontur (0 açık uç) şekle genişletildi; ayrıca istediğiniz herhangi bir emojiyi anında vektör çizime çeviren Özel Emoji kutusu eklendi."
 }
