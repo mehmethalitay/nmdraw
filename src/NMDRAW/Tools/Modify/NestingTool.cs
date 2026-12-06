@@ -11,11 +11,11 @@ using SkiaSharp;
 namespace NMDRAW.Tools.Modify
 {
     /// <summary>
-    /// Otomatik En İyi Yerleştirme (Nesting — Kaç Adet Çıkar?) Aracı:
-    /// 1) Seçilen parça grubunu alır.
-    /// 2) Kullanıcı plaka ebadını (En x Boy) üst çubuktan/klavyeden girebilir, mevcut bir dikdörtgene tıklayabilir
-    ///    veya tuvalde iki köşe tıklayarak alanı belirleyebilir.
-    /// 3) Canlı önizlemede maksimum çıkacak ADET ve doluluk yüzdesini anlık gösterir; Enter/Onayla ile yerleştirir.
+    /// Gelişmiş Çok Yöntemli Yerleştirme (Nesting — Kaç Adet Çıkar?) Aracı:
+    /// - 9 farklı dizilim yöntemi (Otomatik Maksimum, Düz Izgara, Yatay/Dikey Petek, 0°+180° / 90°+270° Çift,
+    ///   Satır Dönüşümlü Ters-Düz, Karma 0°+90° Tam Alan, 15° Çok Açılı Hassas)
+    /// - Bağımsız Sol / Sağ / Alt / Üst kenar boşlukları ve Tek Tık Tam Kullanım Alanı (0 Pay)
+    /// - Sol-Alt Yasla, Alana Ortala ve Eşit Dağıt hizalama seçenekleri
     /// </summary>
     public class NestingTool : IEditorTool
     {
@@ -39,30 +39,81 @@ namespace NMDRAW.Tools.Modify
         private SKPoint _cursorScreen;
         private CadPolyline _existingSheetBorderToReplace;
 
+        private static double _defaultMarginLeft = 5.0;
+        private static double _defaultMarginRight = 5.0;
+        private static double _defaultMarginBottom = 5.0;
+        private static double _defaultMarginTop = 5.0;
+
         public static double DefaultSheetWidth { get; set; } = 1000.0;
         public static double DefaultSheetHeight { get; set; } = 500.0;
         public static double DefaultPartSpacing { get; set; } = 2.0;
-        public static double DefaultEdgeMargin { get; set; } = 5.0;
+
+        public static double DefaultEdgeMargin
+        {
+            get => _defaultMarginLeft;
+            set
+            {
+                double v = Math.Max(0.0, value);
+                _defaultMarginLeft = v;
+                _defaultMarginRight = v;
+                _defaultMarginBottom = v;
+                _defaultMarginTop = v;
+            }
+        }
+
+        public static double DefaultMarginLeft
+        {
+            get => _defaultMarginLeft;
+            set => _defaultMarginLeft = Math.Max(0.0, value);
+        }
+
+        public static double DefaultMarginRight
+        {
+            get => _defaultMarginRight;
+            set => _defaultMarginRight = Math.Max(0.0, value);
+        }
+
+        public static double DefaultMarginBottom
+        {
+            get => _defaultMarginBottom;
+            set => _defaultMarginBottom = Math.Max(0.0, value);
+        }
+
+        public static double DefaultMarginTop
+        {
+            get => _defaultMarginTop;
+            set => _defaultMarginTop = Math.Max(0.0, value);
+        }
+
         public static NestRotationMode DefaultRotationMode { get; set; } = NestRotationMode.AllAnglesInterlock;
+        public static NestLayoutMethod DefaultLayoutMethod { get; set; } = NestLayoutMethod.AutoMax;
+        public static NestAlignmentMode DefaultAlignment { get; set; } = NestAlignmentMode.BottomLeft;
+        public static bool DefaultFillResidualGaps { get; set; } = true;
         public static bool DefaultCreateSheetBorder { get; set; } = true;
 
         private double _sheetWidth = DefaultSheetWidth;
         private double _sheetHeight = DefaultSheetHeight;
         private double _partSpacing = DefaultPartSpacing;
-        private double _edgeMargin = DefaultEdgeMargin;
+        private double _marginLeft = DefaultMarginLeft;
+        private double _marginRight = DefaultMarginRight;
+        private double _marginBottom = DefaultMarginBottom;
+        private double _marginTop = DefaultMarginTop;
         private NestRotationMode _rotationMode = DefaultRotationMode;
+        private NestLayoutMethod _layoutMethod = DefaultLayoutMethod;
+        private NestAlignmentMode _alignment = DefaultAlignment;
+        private bool _fillResidualGaps = DefaultFillResidualGaps;
         private bool _createSheetBorder = DefaultCreateSheetBorder;
 
         public double SheetWidth
         {
             get => _sheetWidth;
-            set { _sheetWidth = Math.Max(1.0, value); DefaultSheetWidth = _sheetWidth; }
+            set { _sheetWidth = Math.Max(0.5, value); DefaultSheetWidth = _sheetWidth; }
         }
 
         public double SheetHeight
         {
             get => _sheetHeight;
-            set { _sheetHeight = Math.Max(1.0, value); DefaultSheetHeight = _sheetHeight; }
+            set { _sheetHeight = Math.Max(0.5, value); DefaultSheetHeight = _sheetHeight; }
         }
 
         public double PartSpacing
@@ -73,14 +124,67 @@ namespace NMDRAW.Tools.Modify
 
         public double EdgeMargin
         {
-            get => _edgeMargin;
-            set { _edgeMargin = Math.Max(0.0, value); DefaultEdgeMargin = _edgeMargin; }
+            get => _marginLeft;
+            set
+            {
+                double v = Math.Max(0.0, value);
+                _marginLeft = v;
+                _marginRight = v;
+                _marginBottom = v;
+                _marginTop = v;
+                DefaultEdgeMargin = v;
+            }
         }
+
+        public double MarginLeft
+        {
+            get => _marginLeft;
+            set { _marginLeft = Math.Max(0.0, value); DefaultMarginLeft = _marginLeft; }
+        }
+
+        public double MarginRight
+        {
+            get => _marginRight;
+            set { _marginRight = Math.Max(0.0, value); DefaultMarginRight = _marginRight; }
+        }
+
+        public double MarginBottom
+        {
+            get => _marginBottom;
+            set { _marginBottom = Math.Max(0.0, value); DefaultMarginBottom = _marginBottom; }
+        }
+
+        public double MarginTop
+        {
+            get => _marginTop;
+            set { _marginTop = Math.Max(0.0, value); DefaultMarginTop = _marginTop; }
+        }
+
+        public double UsableWidthMm => Math.Max(0.0, _sheetWidth - _marginLeft - _marginRight);
+        public double UsableHeightMm => Math.Max(0.0, _sheetHeight - _marginBottom - _marginTop);
 
         public NestRotationMode RotationMode
         {
             get => _rotationMode;
             set { _rotationMode = value; DefaultRotationMode = value; }
+        }
+
+        public NestLayoutMethod LayoutMethod
+        {
+            get => _layoutMethod;
+            set { _layoutMethod = value; DefaultLayoutMethod = value; }
+        }
+
+        public NestAlignmentMode Alignment
+        {
+            get => _alignment;
+            set { _alignment = value; DefaultAlignment = value; }
+        }
+
+        public bool FillResidualGaps
+        {
+            get => _fillResidualGaps;
+            set { _fillResidualGaps = value; DefaultFillResidualGaps = value; }
         }
 
         public bool CreateSheetBorder
@@ -90,6 +194,8 @@ namespace NMDRAW.Tools.Modify
         }
 
         public Point2D SheetOrigin { get; set; } = Point2D.Zero;
+        public double SelectedPartWidthMm { get; private set; }
+        public double SelectedPartHeightMm { get; private set; }
 
         public NestingResult CurrentPreviewResult { get; private set; }
 
@@ -106,19 +212,19 @@ namespace NMDRAW.Tools.Modify
             IsAntialias = true
         };
 
-        private readonly SKPaint _marginPreviewPaint = new SKPaint
+        private readonly SKPaint _usableAreaPreviewPaint = new SKPaint
         {
             Style = SKPaintStyle.Stroke,
-            StrokeWidth = 1.0f,
-            Color = new SKColor(0x9C, 0xA3, 0xAF, 0x80),
-            PathEffect = SKPathEffect.CreateDash(new[] { 4f, 4f }, 0f),
+            StrokeWidth = 1.4f,
+            Color = new SKColor(0x38, 0xBD, 0xF8, 0xCC),
+            PathEffect = SKPathEffect.CreateDash(new[] { 5f, 4f }, 0f),
             IsAntialias = true
         };
 
         private readonly SKPaint _badgeBgPaint = new SKPaint
         {
             Style = SKPaintStyle.Fill,
-            Color = new SKColor(0x14, 0x18, 0x20, 0xEC),
+            Color = new SKColor(0x12, 0x17, 0x1F, 0xF0),
             IsAntialias = true
         };
 
@@ -133,9 +239,17 @@ namespace NMDRAW.Tools.Modify
         private readonly SKPaint _badgeTextPaint = new SKPaint
         {
             Color = new SKColor(0x4A, 0xDE, 0x80),
-            TextSize = 13.5f,
+            TextSize = 13.0f,
             IsAntialias = true,
             Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyle.Bold)
+        };
+
+        private readonly SKPaint _badgeSubTextPaint = new SKPaint
+        {
+            Color = new SKColor(0x93, 0xC5, 0xFD),
+            TextSize = 11.5f,
+            IsAntialias = true,
+            Typeface = SKTypeface.FromFamilyName("Consolas", SKFontStyle.Normal)
         };
 
         public string Name => "NEST";
@@ -153,13 +267,21 @@ namespace NMDRAW.Tools.Modify
             _selHelper = new ModifySelectionHelper(context);
             _existingSheetBorderToReplace = null;
             CurrentPreviewResult = null;
+
             _sheetWidth = DefaultSheetWidth;
             _sheetHeight = DefaultSheetHeight;
             _partSpacing = DefaultPartSpacing;
-            _edgeMargin = DefaultEdgeMargin;
+            _marginLeft = DefaultMarginLeft;
+            _marginRight = DefaultMarginRight;
+            _marginBottom = DefaultMarginBottom;
+            _marginTop = DefaultMarginTop;
             _rotationMode = DefaultRotationMode;
+            _layoutMethod = DefaultLayoutMethod;
+            _alignment = DefaultAlignment;
+            _fillResidualGaps = DefaultFillResidualGaps;
             _createSheetBorder = DefaultCreateSheetBorder;
-            _ctx.LogMessage("Komut: NEST (En İyi Yerleştirme / Kaç Adet Çıkar?)");
+
+            _ctx.LogMessage("Komut: NEST (Gelişmiş Çok Yöntemli Dizilim & Tam Alan Hesaplama)");
 
             var preSelected = _ctx.Document.GetSelectedEntities();
             if (preSelected.Count > 0)
@@ -171,7 +293,7 @@ namespace NMDRAW.Tools.Modify
             {
                 _partEntities.Clear();
                 _step = Step.SelectPart;
-                _ctx.SetPrompt("NEST — Yerleştirilecek şekli/parçayı seçip Enter veya Sağ Tık yapın:");
+                _ctx.SetPrompt("NEST — Yerleştirilecek şekli/grubu seçip Enter veya Sağ Tık yapın:");
             }
         }
 
@@ -183,16 +305,41 @@ namespace NMDRAW.Tools.Modify
             OnDetachBar?.Invoke();
         }
 
+        public void SetZeroMarginsOnly()
+        {
+            MarginLeft = 0.0;
+            MarginRight = 0.0;
+            MarginBottom = 0.0;
+            MarginTop = 0.0;
+            RecomputeNestingPreview();
+        }
+
+        public void SetExactFullAreaZeroGap()
+        {
+            PartSpacing = 0.0;
+            MarginLeft = 0.0;
+            MarginRight = 0.0;
+            MarginBottom = 0.0;
+            MarginTop = 0.0;
+            RecomputeNestingPreview();
+        }
+
         private void EnterConfigureMode()
         {
             BoundingBox2D partBounds = BoundingBox2D.Empty;
             foreach (var e in _partEntities)
                 partBounds.Include(e.GetBounds());
 
-            // Varsayılan olarak şeklin hemen sağ tarafına plaka önizlemesini konumlandır
             if (!partBounds.IsEmpty)
             {
+                SelectedPartWidthMm = partBounds.Width;
+                SelectedPartHeightMm = partBounds.Height;
                 SheetOrigin = new Point2D(partBounds.MaxX + Math.Max(30.0, partBounds.Width * 0.35), partBounds.MinY);
+            }
+            else
+            {
+                SelectedPartWidthMm = 0.0;
+                SelectedPartHeightMm = 0.0;
             }
 
             _step = Step.ConfigureAndPlace;
@@ -204,19 +351,21 @@ namespace NMDRAW.Tools.Modify
         private void UpdateConfigurePrompt()
         {
             int cnt = CurrentPreviewResult != null ? CurrentPreviewResult.TotalCount : 0;
-            double util = CurrentPreviewResult != null ? CurrentPreviewResult.UtilizationPercent : 0.0;
+            double util = CurrentPreviewResult != null ? CurrentPreviewResult.NetUsableUtilizationPercent : 0.0;
+            string u = WorkspaceUnitSystem.UnitSuffix;
             _ctx?.SetPrompt(string.Format(
                 CultureInfo.InvariantCulture,
-                "NEST [{0} ADET | %{1:F1} Verim] — En,Boy yazın (örn. 1200,600), çizimdeki çerçeveye tıklayın veya Enter ile onaylayın:",
+                "NEST [{0} ADET | Net Verim %{1:F1}] — En,Boy ({2}) yazın (örn. 100,54), '0' ile sıfır boşluk tam sığdırın, çerçeveye tıklayın veya Enter ile onaylayın:",
                 cnt,
-                util));
+                util,
+                u));
         }
 
         public void BeginPickAreaFromCanvas()
         {
             if (_partEntities.Count == 0) return;
             _step = Step.PickAreaFirstCorner;
-            _ctx.SetPrompt("NEST — Mevcut bir dikdörtgen çerçeveye tıklayın veya alanın 1. köşesini belirtin:");
+            _ctx.SetPrompt("NEST — Mevcut bir dikdörtgen çerçeveye tıklayın veya dizilim alanının 1. köşesini belirtin:");
             _ctx.RequestRedraw();
         }
 
@@ -231,8 +380,14 @@ namespace NMDRAW.Tools.Modify
                 SheetWidth = SheetWidth,
                 SheetHeight = SheetHeight,
                 PartSpacing = PartSpacing,
-                EdgeMargin = EdgeMargin,
+                MarginLeft = MarginLeft,
+                MarginRight = MarginRight,
+                MarginBottom = MarginBottom,
+                MarginTop = MarginTop,
                 RotationMode = RotationMode,
+                LayoutMethod = LayoutMethod,
+                Alignment = Alignment,
+                FillResidualGaps = FillResidualGaps,
                 CreateSheetBorder = CreateSheetBorder && _existingSheetBorderToReplace == null
             };
 
@@ -246,7 +401,7 @@ namespace NMDRAW.Tools.Modify
         {
             if (CurrentPreviewResult == null || CurrentPreviewResult.TotalCount == 0)
             {
-                _ctx?.LogMessage("Belirtilen alana parça sığmadı. Lütfen plaka ebadını büyütün veya kenar/boşluk payını azaltın.");
+                _ctx?.LogMessage("Belirtilen kullanım alanına şekil sığmadı. Lütfen alan ebadını büyütün veya kenar/ara boşluk paylarını azaltın.");
                 return;
             }
 
@@ -259,16 +414,19 @@ namespace NMDRAW.Tools.Modify
             toAdd.AddRange(CurrentPreviewResult.GeneratedEntities);
 
             _ctx.Document.ClearSelection();
-            _ctx.Document.AddEntitiesWithUndo(toAdd, "Otomatik Dizilim (Nesting)", applyActiveLayerColor: false);
+            _ctx.Document.AddEntitiesWithUndo(toAdd, "Gelişmiş Dizilim (Nesting)", applyActiveLayerColor: false);
 
+            string u = WorkspaceUnitSystem.UnitSuffix;
             _ctx.LogMessage(string.Format(
                 CultureInfo.InvariantCulture,
-                "En İyi Yerleştirme Tamamlandı: {0} x {1} {2} alanda maksimum {3} ADET parça yerleştirildi (Verim: %{4:F1} | Yöntem: {5}).",
+                "Dizilim Tamamlandı: {0}×{1} {2} (Net Alan: {3}×{4} {2}) içinde {5} ADET yerleştirildi (Net Verim: %{6:F1} | Yöntem: {7}).",
                 WorkspaceUnitSystem.FormatCompact(SheetWidth),
                 WorkspaceUnitSystem.FormatCompact(SheetHeight),
-                WorkspaceUnitSystem.UnitSuffix,
+                u,
+                WorkspaceUnitSystem.FormatCompact(CurrentPreviewResult.UsableWidthMm),
+                WorkspaceUnitSystem.FormatCompact(CurrentPreviewResult.UsableHeightMm),
                 CurrentPreviewResult.TotalCount,
-                CurrentPreviewResult.UtilizationPercent,
+                CurrentPreviewResult.NetUsableUtilizationPercent,
                 CurrentPreviewResult.StrategyName));
 
             OnDetachBar?.Invoke();
@@ -319,11 +477,9 @@ namespace NMDRAW.Tools.Modify
 
             if (_step == Step.ConfigureAndPlace)
             {
-                // Kullanıcı çizimdeki mevcut bir kapalı dikdörtgen çerçeveye tıklarsa o çerçeveyi plaka alanı olarak al!
                 if (TryAdoptClickedRectangle(rawWorld))
                     return;
 
-                // Boş bir yere tıklarsa plakanın sol-alt köşesini oraya taşı
                 _existingSheetBorderToReplace = null;
                 SheetOrigin = snappedOrConstrainedWorld;
                 RecomputeNestingPreview();
@@ -341,7 +497,7 @@ namespace NMDRAW.Tools.Modify
                 _areaCorner1 = snappedOrConstrainedWorld;
                 _areaPreviewCorner2 = snappedOrConstrainedWorld;
                 _step = Step.PickAreaSecondCorner;
-                _ctx.SetPrompt("NEST — Alanın karşı (2.) köşesini tıklayın:");
+                _ctx.SetPrompt("NEST — Dizilim alanının karşı (2.) köşesini tıklayın:");
                 _ctx.RequestRedraw();
                 return;
             }
@@ -351,7 +507,7 @@ namespace NMDRAW.Tools.Modify
                 Point2D c2 = snappedOrConstrainedWorld;
                 double w = Math.Abs(c2.X - _areaCorner1.X);
                 double h = Math.Abs(c2.Y - _areaCorner1.Y);
-                if (w > 1.0 && h > 1.0)
+                if (w > 0.5 && h > 0.5)
                 {
                     _existingSheetBorderToReplace = null;
                     SheetOrigin = new Point2D(Math.Min(_areaCorner1.X, c2.X), Math.Min(_areaCorner1.Y, c2.Y));
@@ -373,7 +529,7 @@ namespace NMDRAW.Tools.Modify
                 if (h is CadPolyline poly && poly.IsClosed && poly.Vertices.Count >= 4)
                 {
                     var b = poly.GetBounds();
-                    if (b.Width > 5.0 && b.Height > 5.0)
+                    if (b.Width > 1.0 && b.Height > 1.0)
                     {
                         _existingSheetBorderToReplace = poly;
                         SheetOrigin = new Point2D(b.MinX, b.MinY);
@@ -382,7 +538,7 @@ namespace NMDRAW.Tools.Modify
                         RecomputeNestingPreview();
                         _ctx.LogMessage(string.Format(
                             CultureInfo.InvariantCulture,
-                            "Seçilen çerçeve alanı alındı: {0} x {1} {2} -> Maksimum {3} ADET sığıyor.",
+                            "Seçilen çerçeve alanı alındı: {0} × {1} {2} -> {3} ADET sığıyor.",
                             WorkspaceUnitSystem.FormatCompact(SheetWidth),
                             WorkspaceUnitSystem.FormatCompact(SheetHeight),
                             WorkspaceUnitSystem.UnitSuffix,
@@ -420,8 +576,16 @@ namespace NMDRAW.Tools.Modify
                 return true;
             }
 
-            // "1200,600" veya "200x100" (aktif çalışma birimi mm veya cm ile) plaka boyutu girişi!
-            if (CommandInputParser.TryParseDimensionsPair(trimmed, out double wMm, out double hMm) && wMm > 1.0 && hMm > 1.0)
+            string upper = trimmed.ToUpperInvariant();
+            if (upper == "0" || upper == "SIFIR" || upper == "TAM" || upper == "FULL")
+            {
+                SetExactFullAreaZeroGap();
+                _ctx?.LogMessage("Tam kullanım alanı aktif: Ara boşluk = 0, Sol/Sağ/Alt/Üst kenar payları = 0 yapıldı.");
+                return true;
+            }
+
+            // "100,54" veya "100x54" (aktif çalışma birimi mm veya cm ile) alan boyutu girişi!
+            if (CommandInputParser.TryParseDimensionsPair(trimmed, out double wMm, out double hMm) && wMm > 0.5 && hMm > 0.5)
             {
                 SheetWidth = wMm;
                 SheetHeight = hMm;
@@ -461,45 +625,78 @@ namespace NMDRAW.Tools.Modify
                 return;
             }
 
-            // Plaka dış çerçevesini ve kenar payını çiz
+            // 1) Dış alan çerçevesini çiz
             DrawWorldRect(canvas, camera, SheetOrigin.X, SheetOrigin.Y, SheetWidth, SheetHeight, _sheetBorderPreviewPaint);
-            if (EdgeMargin > 0.1 && SheetWidth > 2 * EdgeMargin && SheetHeight > 2 * EdgeMargin)
+
+            // 2) Herhangi bir kenar boşluğu varsa içerideki Net Kullanım Alanı dikdörtgenini mavi kesikli çiz
+            bool hasAnyMargin = MarginLeft > 0.01 || MarginRight > 0.01 || MarginBottom > 0.01 || MarginTop > 0.01;
+            double uw = UsableWidthMm;
+            double uh = UsableHeightMm;
+            if (hasAnyMargin && uw > 0.05 && uh > 0.05)
             {
                 DrawWorldRect(
                     canvas,
                     camera,
-                    SheetOrigin.X + EdgeMargin,
-                    SheetOrigin.Y + EdgeMargin,
-                    SheetWidth - 2.0 * EdgeMargin,
-                    SheetHeight - 2.0 * EdgeMargin,
-                    _marginPreviewPaint);
+                    SheetOrigin.X + MarginLeft,
+                    SheetOrigin.Y + MarginBottom,
+                    uw,
+                    uh,
+                    _usableAreaPreviewPaint);
             }
 
-            // Yerleşen parçaların canlı önizlemesini çiz
+            // 3) Yerleşen parçaların canlı hayalet önizlemesi
             if (CurrentPreviewResult != null && CurrentPreviewResult.GeneratedEntities.Count > 0)
             {
                 ModifySelectionHelper.RenderGhostEntities(canvas, camera, CurrentPreviewResult.GeneratedEntities);
             }
 
-            // Plaka üstünde canlı Adet & Verim Bilgi Etiketi
+            // 4) Çerçeve üstünde iki satırlı canlı Adet, Net Alan, Yöntem ve Kalan Pay Bilgi Etiketi
             SKPoint topLeft = camera.WorldToScreen(new Point2D(SheetOrigin.X, SheetOrigin.Y + SheetHeight));
             int count = CurrentPreviewResult != null ? CurrentPreviewResult.TotalCount : 0;
-            double util = CurrentPreviewResult != null ? CurrentPreviewResult.UtilizationPercent : 0.0;
-            string summary = string.Format(
-                CultureInfo.InvariantCulture,
-                "✦ EN İYİ DİZİLİM: {0} ADET  |  Plaka: {1:0.#}x{2:0.#} mm  |  Verim: %{3:F1}",
-                count,
-                SheetWidth,
-                SheetHeight,
-                util);
+            double netUtil = CurrentPreviewResult != null ? CurrentPreviewResult.NetUsableUtilizationPercent : 0.0;
+            string u = WorkspaceUnitSystem.UnitSuffix;
 
-            float tw = _badgeTextPaint.MeasureText(summary) + 20f;
+            string line1 = string.Format(
+                CultureInfo.InvariantCulture,
+                "✦ DİZİLİM: {0} ADET  |  Alan: {1}×{2} {3}{4}  |  Net Verim: %{5:F1}",
+                count,
+                WorkspaceUnitSystem.FormatCompact(SheetWidth),
+                WorkspaceUnitSystem.FormatCompact(SheetHeight),
+                u,
+                hasAnyMargin
+                    ? string.Format(CultureInfo.InvariantCulture, " (Net: {0}×{1})", WorkspaceUnitSystem.FormatCompact(uw), WorkspaceUnitSystem.FormatCompact(uh))
+                    : "",
+                netUtil);
+
+            string strat = CurrentPreviewResult != null && !string.IsNullOrEmpty(CurrentPreviewResult.StrategyName)
+                ? CurrentPreviewResult.StrategyName
+                : "Hesaplanıyor";
+            double usedW = CurrentPreviewResult != null ? CurrentPreviewResult.UsedBoundsWidthMm : 0.0;
+            double usedH = CurrentPreviewResult != null ? CurrentPreviewResult.UsedBoundsHeightMm : 0.0;
+            double remX = CurrentPreviewResult != null ? CurrentPreviewResult.RemainingSlackXMm : 0.0;
+            double remY = CurrentPreviewResult != null ? CurrentPreviewResult.RemainingSlackYMm : 0.0;
+
+            string line2 = string.Format(
+                CultureInfo.InvariantCulture,
+                "Yöntem: {0}  •  Kaplanan: {1}×{2} {3}  •  Boşta Kalan: X={4} {3}, Y={5} {3}",
+                strat,
+                WorkspaceUnitSystem.FormatCompact(usedW),
+                WorkspaceUnitSystem.FormatCompact(usedH),
+                u,
+                WorkspaceUnitSystem.FormatCompact(remX),
+                WorkspaceUnitSystem.FormatCompact(remY));
+
+            float tw1 = _badgeTextPaint.MeasureText(line1);
+            float tw2 = _badgeSubTextPaint.MeasureText(line2);
+            float tw = Math.Max(tw1, tw2) + 22f;
+            float bh = 44f;
             float bx = Math.Max(8f, Math.Min((float)camera.ViewportWidth - tw - 8f, topLeft.X));
-            float by = Math.Max(8f, topLeft.Y - 32f);
-            var badgeRect = new SKRect(bx, by, bx + tw, by + 26f);
-            canvas.DrawRoundRect(badgeRect, 4f, 4f, _badgeBgPaint);
-            canvas.DrawRoundRect(badgeRect, 4f, 4f, _badgeBorderPaint);
-            canvas.DrawText(summary, bx + 10f, by + 17.5f, _badgeTextPaint);
+            float by = Math.Max(8f, topLeft.Y - bh - 6f);
+            var badgeRect = new SKRect(bx, by, bx + tw, by + bh);
+            canvas.DrawRoundRect(badgeRect, 5f, 5f, _badgeBgPaint);
+            canvas.DrawRoundRect(badgeRect, 5f, 5f, _badgeBorderPaint);
+            canvas.DrawText(line1, bx + 11f, by + 17.5f, _badgeTextPaint);
+            canvas.DrawText(line2, bx + 11f, by + 35.5f, _badgeSubTextPaint);
         }
 
         private static void DrawWorldRect(SKCanvas canvas, ViewportCamera camera, double x, double y, double w, double h, SKPaint paint)

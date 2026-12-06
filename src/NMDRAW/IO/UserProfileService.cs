@@ -41,7 +41,14 @@ namespace NMDRAW.IO
         public double NestSheetHeight { get; set; } = 500.0;
         public double NestPartSpacing { get; set; } = 2.0;
         public double NestEdgeMargin { get; set; } = 5.0;
+        public double NestMarginLeft { get; set; } = 5.0;
+        public double NestMarginRight { get; set; } = 5.0;
+        public double NestMarginBottom { get; set; } = 5.0;
+        public double NestMarginTop { get; set; } = 5.0;
+        public int NestLayoutMethod { get; set; } = 0; // 0: AutoMax .. 8: MultiAngleOptimal
         public int NestRotationMode { get; set; } = 0; // 0: AllAnglesInterlock, 1: ZeroAnd180Only, 2: FixedZeroOnly
+        public int NestAlignment { get; set; } = 0;    // 0: BottomLeft, 1: Center, 2: DistributeEvenly
+        public bool NestFillResidualGaps { get; set; } = true;
         public bool NestCreateBorder { get; set; } = true;
 
         // Çizim Yardımcıları ve Arayüz Durumu (F3 - F12)
@@ -82,7 +89,14 @@ namespace NMDRAW.IO
                 NestSheetHeight = NestSheetHeight,
                 NestPartSpacing = NestPartSpacing,
                 NestEdgeMargin = NestEdgeMargin,
+                NestMarginLeft = NestMarginLeft,
+                NestMarginRight = NestMarginRight,
+                NestMarginBottom = NestMarginBottom,
+                NestMarginTop = NestMarginTop,
+                NestLayoutMethod = NestLayoutMethod,
                 NestRotationMode = NestRotationMode,
+                NestAlignment = NestAlignment,
+                NestFillResidualGaps = NestFillResidualGaps,
                 NestCreateBorder = NestCreateBorder,
                 GridEnabled = GridEnabled,
                 GridSnapEnabled = GridSnapEnabled,
@@ -284,12 +298,20 @@ namespace NMDRAW.IO
             MhaTrimmerTool.CurrentGap = Math.Max(0.0001, p.MhaGap);
             MhaTrimmerTool.CurrentOrientation = p.MhaVertical ? MhaOrientation.Vertical : MhaOrientation.Horizontal;
 
-            NestingTool.DefaultSheetWidth = Math.Max(1.0, p.NestSheetWidth);
-            NestingTool.DefaultSheetHeight = Math.Max(1.0, p.NestSheetHeight);
+            NestingTool.DefaultSheetWidth = Math.Max(0.5, p.NestSheetWidth);
+            NestingTool.DefaultSheetHeight = Math.Max(0.5, p.NestSheetHeight);
             NestingTool.DefaultPartSpacing = Math.Max(0.0, p.NestPartSpacing);
-            NestingTool.DefaultEdgeMargin = Math.Max(0.0, p.NestEdgeMargin);
+            NestingTool.DefaultMarginLeft = Math.Max(0.0, p.NestMarginLeft);
+            NestingTool.DefaultMarginRight = Math.Max(0.0, p.NestMarginRight);
+            NestingTool.DefaultMarginBottom = Math.Max(0.0, p.NestMarginBottom);
+            NestingTool.DefaultMarginTop = Math.Max(0.0, p.NestMarginTop);
+            int methodIdx = Math.Max(0, Math.Min(8, p.NestLayoutMethod));
+            NestingTool.DefaultLayoutMethod = (NestLayoutMethod)methodIdx;
             int rotIdx = Math.Max(0, Math.Min(2, p.NestRotationMode));
             NestingTool.DefaultRotationMode = (NestRotationMode)rotIdx;
+            int alignIdx = Math.Max(0, Math.Min(2, p.NestAlignment));
+            NestingTool.DefaultAlignment = (NestAlignmentMode)alignIdx;
+            NestingTool.DefaultFillResidualGaps = p.NestFillResidualGaps;
             NestingTool.DefaultCreateSheetBorder = p.NestCreateBorder;
         }
 
@@ -316,8 +338,15 @@ namespace NMDRAW.IO
             ActiveProfile.NestSheetWidth = NestingTool.DefaultSheetWidth;
             ActiveProfile.NestSheetHeight = NestingTool.DefaultSheetHeight;
             ActiveProfile.NestPartSpacing = NestingTool.DefaultPartSpacing;
-            ActiveProfile.NestEdgeMargin = NestingTool.DefaultEdgeMargin;
+            ActiveProfile.NestEdgeMargin = NestingTool.DefaultMarginLeft;
+            ActiveProfile.NestMarginLeft = NestingTool.DefaultMarginLeft;
+            ActiveProfile.NestMarginRight = NestingTool.DefaultMarginRight;
+            ActiveProfile.NestMarginBottom = NestingTool.DefaultMarginBottom;
+            ActiveProfile.NestMarginTop = NestingTool.DefaultMarginTop;
+            ActiveProfile.NestLayoutMethod = (int)NestingTool.DefaultLayoutMethod;
             ActiveProfile.NestRotationMode = (int)NestingTool.DefaultRotationMode;
+            ActiveProfile.NestAlignment = (int)NestingTool.DefaultAlignment;
+            ActiveProfile.NestFillResidualGaps = NestingTool.DefaultFillResidualGaps;
             ActiveProfile.NestCreateBorder = NestingTool.DefaultCreateSheetBorder;
         }
 
@@ -351,7 +380,14 @@ namespace NMDRAW.IO
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestSheetHeight\": {0},\n", p.NestSheetHeight.ToString("G", CultureInfo.InvariantCulture));
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestPartSpacing\": {0},\n", p.NestPartSpacing.ToString("G", CultureInfo.InvariantCulture));
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestEdgeMargin\": {0},\n", p.NestEdgeMargin.ToString("G", CultureInfo.InvariantCulture));
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestMarginLeft\": {0},\n", p.NestMarginLeft.ToString("G", CultureInfo.InvariantCulture));
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestMarginRight\": {0},\n", p.NestMarginRight.ToString("G", CultureInfo.InvariantCulture));
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestMarginBottom\": {0},\n", p.NestMarginBottom.ToString("G", CultureInfo.InvariantCulture));
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestMarginTop\": {0},\n", p.NestMarginTop.ToString("G", CultureInfo.InvariantCulture));
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestLayoutMethod\": {0},\n", p.NestLayoutMethod);
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestRotationMode\": {0},\n", p.NestRotationMode);
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestAlignment\": {0},\n", p.NestAlignment);
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestFillResidualGaps\": {0},\n", p.NestFillResidualGaps ? "true" : "false");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"nestCreateBorder\": {0},\n", p.NestCreateBorder ? "true" : "false");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"gridEnabled\": {0},\n", p.GridEnabled ? "true" : "false");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"gridSnapEnabled\": {0},\n", p.GridSnapEnabled ? "true" : "false");
@@ -416,7 +452,14 @@ namespace NMDRAW.IO
                 p.NestSheetHeight = ExtractJsonDouble(block, "nestSheetHeight", 500.0);
                 p.NestPartSpacing = ExtractJsonDouble(block, "nestPartSpacing", 2.0);
                 p.NestEdgeMargin = ExtractJsonDouble(block, "nestEdgeMargin", 5.0);
+                p.NestMarginLeft = ExtractJsonDouble(block, "nestMarginLeft", p.NestEdgeMargin);
+                p.NestMarginRight = ExtractJsonDouble(block, "nestMarginRight", p.NestEdgeMargin);
+                p.NestMarginBottom = ExtractJsonDouble(block, "nestMarginBottom", p.NestEdgeMargin);
+                p.NestMarginTop = ExtractJsonDouble(block, "nestMarginTop", p.NestEdgeMargin);
+                p.NestLayoutMethod = (int)Math.Round(ExtractJsonDouble(block, "nestLayoutMethod", 0.0));
                 p.NestRotationMode = (int)Math.Round(ExtractJsonDouble(block, "nestRotationMode", 0.0));
+                p.NestAlignment = (int)Math.Round(ExtractJsonDouble(block, "nestAlignment", 0.0));
+                p.NestFillResidualGaps = ExtractJsonBool(block, "nestFillResidualGaps", true);
                 p.NestCreateBorder = ExtractJsonBool(block, "nestCreateBorder", true);
                 p.GridEnabled = ExtractJsonBool(block, "gridEnabled", true);
                 p.GridSnapEnabled = ExtractJsonBool(block, "gridSnapEnabled", false);

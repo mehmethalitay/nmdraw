@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Clipper2Lib;
 using NMDRAW.Core;
@@ -9,12 +10,44 @@ namespace NMDRAW.Geometry
 {
     public enum NestRotationMode
     {
-        /// <summary>0°, 90°, 180°, 270° ve karşılıklı (0°+180°) iç içe kenetlemeli maksimum verim modu.</summary>
+        /// <summary>0°, 90°, 180°, 270° (ve çok açılı modda ara açılar) ile maksimum verim.</summary>
         AllAnglesInterlock,
         /// <summary>Yalnızca 0° ve 180° (Karşılıklı iç içe kenetleme).</summary>
         ZeroAnd180Only,
         /// <summary>Döndürme kapalı (Yalnızca 0°).</summary>
         FixedZeroOnly
+    }
+
+    public enum NestLayoutMethod
+    {
+        /// <summary>Tüm dizilim yöntemlerini yarıştırıp en yüksek adet ve en sıkı yerleşimi seçer.</summary>
+        AutoMax = 0,
+        /// <summary>Satır ve sütunları tam hizalı düz ızgara dizilimi (örn. 54 boyda 6×9 tam satır).</summary>
+        GridStraight = 1,
+        /// <summary>Tek satırları yatay kaydıran tuğla / bal peteği dizilimi (daire, altıgen, oval için ideal).</summary>
+        StaggeredHorizontal = 2,
+        /// <summary>Tek sütunları dikey kaydıran sütun peteği dizilimi.</summary>
+        StaggeredVertical = 3,
+        /// <summary>0° ve 180° parçaları baş-aşağı iç içe kenetleyen çiftli dizilim.</summary>
+        InterlockPair0_180 = 4,
+        /// <summary>90° ve 270° parçaları dikey/yatay iç içe kenetleyen çiftli dizilim.</summary>
+        InterlockPair90_270 = 5,
+        /// <summary>Ardışık satır veya sütunları ters-düz (0° / 180°) döndüren tam satır dizilimi.</summary>
+        AlternatingRowMirror = 6,
+        /// <summary>Ana bloğu 0°, kalan yan/üst alanı 90° blokla tamamlayan karma tam alan dizilimi.</summary>
+        MixedBlock0_90 = 7,
+        /// <summary>15° adımlarla tüm açıları ve kenetlemeleri tarayan hassas serbest açı dizilimi.</summary>
+        MultiAngleOptimal = 8
+    }
+
+    public enum NestAlignmentMode
+    {
+        /// <summary>Net kullanım alanının sol-alt başlangıç köşesine yaslar.</summary>
+        BottomLeft = 0,
+        /// <summary>Yerleşen parça grubunu net kullanım alanının tam ortasına merkezler.</summary>
+        Center = 1,
+        /// <summary>Kalan boşluğu satır ve sütunlar arasına eşit dağıtarak tam alana yayar.</summary>
+        DistributeEvenly = 2
     }
 
     public struct NestPlacement
@@ -28,12 +61,61 @@ namespace NMDRAW.Geometry
 
     public class NestingParameters
     {
+        private double _marginLeft = 5.0;
+        private double _marginRight = 5.0;
+        private double _marginBottom = 5.0;
+        private double _marginTop = 5.0;
+
         public Point2D SheetOrigin { get; set; } = Point2D.Zero;
         public double SheetWidth { get; set; } = 1000.0;
         public double SheetHeight { get; set; } = 500.0;
         public double PartSpacing { get; set; } = 2.0;
-        public double EdgeMargin { get; set; } = 5.0;
+
+        /// <summary>
+        /// Dört kenar payını tek seferde okumak veya eşitlemek için kısayol özellik.
+        /// Bağımsız yan/üst-alt boşlukları için MarginLeft, MarginRight, MarginBottom, MarginTop kullanılır.
+        /// </summary>
+        public double EdgeMargin
+        {
+            get => _marginLeft;
+            set
+            {
+                double v = Math.Max(0.0, value);
+                _marginLeft = v;
+                _marginRight = v;
+                _marginBottom = v;
+                _marginTop = v;
+            }
+        }
+
+        public double MarginLeft
+        {
+            get => _marginLeft;
+            set => _marginLeft = Math.Max(0.0, value);
+        }
+
+        public double MarginRight
+        {
+            get => _marginRight;
+            set => _marginRight = Math.Max(0.0, value);
+        }
+
+        public double MarginBottom
+        {
+            get => _marginBottom;
+            set => _marginBottom = Math.Max(0.0, value);
+        }
+
+        public double MarginTop
+        {
+            get => _marginTop;
+            set => _marginTop = Math.Max(0.0, value);
+        }
+
         public NestRotationMode RotationMode { get; set; } = NestRotationMode.AllAnglesInterlock;
+        public NestLayoutMethod LayoutMethod { get; set; } = NestLayoutMethod.AutoMax;
+        public NestAlignmentMode Alignment { get; set; } = NestAlignmentMode.BottomLeft;
+        public bool FillResidualGaps { get; set; } = true;
         public bool CreateSheetBorder { get; set; } = true;
     }
 
@@ -44,31 +126,60 @@ namespace NMDRAW.Geometry
         public CadPolyline SheetBorderEntity { get; set; }
         public int TotalCount => Placements.Count;
         public double SinglePartAreaMm2 { get; set; }
+        public double PartBoundsWidthMm { get; set; }
+        public double PartBoundsHeightMm { get; set; }
         public double SheetAreaMm2 { get; set; }
+        public double UsableOriginX { get; set; }
+        public double UsableOriginY { get; set; }
+        public double UsableWidthMm { get; set; }
+        public double UsableHeightMm { get; set; }
+        public double UsedBoundsWidthMm { get; set; }
+        public double UsedBoundsHeightMm { get; set; }
+        public double RemainingSlackXMm => Math.Max(0.0, UsableWidthMm - UsedBoundsWidthMm);
+        public double RemainingSlackYMm => Math.Max(0.0, UsableHeightMm - UsedBoundsHeightMm);
+
         public double UtilizationPercent => SheetAreaMm2 > 1e-6
             ? Math.Min(100.0, (TotalCount * SinglePartAreaMm2 / SheetAreaMm2) * 100.0)
             : 0.0;
+
+        public double NetUsableUtilizationPercent
+        {
+            get
+            {
+                double usableArea = UsableWidthMm * UsableHeightMm;
+                return usableArea > 1e-6
+                    ? Math.Min(100.0, (TotalCount * SinglePartAreaMm2 / usableArea) * 100.0)
+                    : 0.0;
+            }
+        }
+
         public string StrategyName { get; set; } = string.Empty;
     }
 
     /// <summary>
-    /// 2D Gerçek-Şekil (True-Shape) ve Karşılıklı İç İçe Kenetlemeli (0°+180° Interlocking)
-    /// Otomatik Yerleştirme (Nesting) Motoru.
-    /// Clipper2 tabanlı çarpışma testi ile içbükey profilleri birbirinin boşluğuna
-    /// yerleştirerek plakadan çıkabilecek maksimum parça adedini hesaplar.
+    /// 0.0001 mm hassasiyetli Gerçek-Şekil (True-Shape), Tam Sınır Sığdırmalı (örn. 54 boyda 6×9 = 54 tam satır)
+    /// ve Çoklu Stratejili (Düz Izgara, Yatay/Dikey Petek, 0°+180° Çift, Ters-Düz Satır, Karma 0°+90° Blok, 15° Çok Açılı)
+    /// Gelişmiş 2D Dizilim (Nesting) Motoru.
     /// </summary>
     public class NestingEngine
     {
-        private const double Scale = 1000.0; // 0.001 mm hassasiyetli hızlı 64-bit Clipper2 ölçeği
+        // AGENTS.md standardı: 64-bit Clipper2 ölçeği 10000.0 = 0.0001 mm hassasiyet
+        private const double Scale = 10000.0;
+
+        // Tam kat sığdırmada (örn. 6 * 9.0 == 54.0) kayan nokta yuvarlama kaybını önleyen 1 mikronluk sınır toleransı
+        private const double BoundaryFitEpsMm = 1e-3;
 
         private sealed class OrientedVariant
         {
+            public int AngleKey;
             public double AngleDegrees;
             public double NormDx;
             public double NormDy;
             public double TrueWidth;
             public double TrueHeight;
-            public Paths64 CollisionPaths; // (0,0) tabanlı, Spacing/2 şişirilmiş çarpışma poligonu
+            public Paths64 RawSolidPaths;      // (0,0) tabanlı tam siluet
+            public Paths64 CollisionPaths;     // Spacing == 0 ise tam siluet; Spacing > 0 ise Spacing/2 dışa yuvarlatılmış Minkowski poligonu
+            public double Spacing;
             public double HalfGap;
         }
 
@@ -76,6 +187,7 @@ namespace NMDRAW.Geometry
         {
             public List<NestPlacement> Placements = new List<NestPlacement>();
             public double CompactnessScore;
+            public int PrimaryAnglePriority;
             public string Name;
         }
 
@@ -85,84 +197,23 @@ namespace NMDRAW.Geometry
             if (sourceEntities == null || sourceEntities.Count == 0 || parameters == null)
                 return result;
 
-            double sheetW = Math.Max(1.0, parameters.SheetWidth);
-            double sheetH = Math.Max(1.0, parameters.SheetHeight);
-            double margin = Math.Max(0.0, parameters.EdgeMargin);
+            double sheetW = Math.Max(0.5, parameters.SheetWidth);
+            double sheetH = Math.Max(0.5, parameters.SheetHeight);
+            double mLeft = Math.Max(0.0, parameters.MarginLeft);
+            double mRight = Math.Max(0.0, parameters.MarginRight);
+            double mBottom = Math.Max(0.0, parameters.MarginBottom);
+            double mTop = Math.Max(0.0, parameters.MarginTop);
             double spacing = Math.Max(0.0, parameters.PartSpacing);
 
+            Point2D usableOrigin = new Point2D(parameters.SheetOrigin.X + mLeft, parameters.SheetOrigin.Y + mBottom);
+            double usableW = sheetW - mLeft - mRight;
+            double usableH = sheetH - mBottom - mTop;
+
             result.SheetAreaMm2 = sheetW * sheetH;
-
-            double usableW = sheetW - 2.0 * margin;
-            double usableH = sheetH - 2.0 * margin;
-            if (usableW <= 0.1 || usableH <= 0.1)
-                return result;
-
-            BoundingBox2D srcBounds = BoundingBox2D.Empty;
-            foreach (var e in sourceEntities)
-                srcBounds.Include(e.GetBounds());
-            if (srcBounds.IsEmpty)
-                return result;
-
-            Point2D pivot = srcBounds.Center;
-
-            // 1. Seçili nesnelerden gerçek katı siluet poligonunu oluştur
-            Paths64 baseSolid = ExtractSolidSilhouette(sourceEntities, out double partAreaMm2);
-            if (baseSolid.Count == 0)
-                return result;
-
-            result.SinglePartAreaMm2 = partAreaMm2;
-
-            // 2. İzin verilen açılar için normalize edilmiş çarpışma varyantlarını hazırla
-            double[] allowedAngles;
-            if (parameters.RotationMode == NestRotationMode.FixedZeroOnly)
-                allowedAngles = new[] { 0.0 };
-            else if (parameters.RotationMode == NestRotationMode.ZeroAnd180Only)
-                allowedAngles = new[] { 0.0, 180.0 };
-            else
-                allowedAngles = new[] { 0.0, 90.0, 180.0, 270.0 };
-
-            double halfGap = Math.Max(0.005, spacing * 0.5);
-            var variants = new Dictionary<int, OrientedVariant>();
-            foreach (double ang in allowedAngles)
-            {
-                var v = BuildOrientedVariant(baseSolid, pivot, ang, halfGap);
-                if (v != null)
-                    variants[(int)Math.Round(ang)] = v;
-            }
-
-            if (variants.Count == 0)
-                return result;
-
-            var candidates = new List<CandidateLayout>();
-
-            // Strateji A: Tek yönlü sıkı kafes + kaydırmalı (petek/staggered) dizilim + artık alan doldurma
-            foreach (var kv in variants)
-            {
-                candidates.Add(EvaluateSingleLattice(kv.Value, variants.Values.ToList(), usableW, usableH, staggered: false));
-                candidates.Add(EvaluateSingleLattice(kv.Value, variants.Values.ToList(), usableW, usableH, staggered: true));
-            }
-
-            // Strateji B: Karşılıklı İç İçe Kenetlemeli Çift (0°+180° ve 90°+270°)
-            if (variants.TryGetValue(0, out OrientedVariant v0) && variants.TryGetValue(180, out OrientedVariant v180))
-            {
-                candidates.Add(EvaluateInterlockedPairStrategy(v0, v180, variants.Values.ToList(), usableW, usableH, verticalPairing: true));
-                candidates.Add(EvaluateInterlockedPairStrategy(v0, v180, variants.Values.ToList(), usableW, usableH, verticalPairing: false));
-            }
-
-            if (variants.TryGetValue(90, out OrientedVariant v90) && variants.TryGetValue(270, out OrientedVariant v270))
-            {
-                candidates.Add(EvaluateInterlockedPairStrategy(v90, v270, variants.Values.ToList(), usableW, usableH, verticalPairing: true));
-                candidates.Add(EvaluateInterlockedPairStrategy(v90, v270, variants.Values.ToList(), usableW, usableH, verticalPairing: false));
-            }
-
-            // En yüksek parça adedini veren (eşitlikte en kompakt alanı kullanan) stratejiyi seç!
-            CandidateLayout winner = candidates
-                .Where(c => c != null && c.Placements.Count > 0)
-                .OrderByDescending(c => c.Placements.Count)
-                .ThenBy(c => c.CompactnessScore)
-                .FirstOrDefault();
-
-            Point2D usableOrigin = new Point2D(parameters.SheetOrigin.X + margin, parameters.SheetOrigin.Y + margin);
+            result.UsableOriginX = usableOrigin.X;
+            result.UsableOriginY = usableOrigin.Y;
+            result.UsableWidthMm = Math.Max(0.0, usableW);
+            result.UsableHeightMm = Math.Max(0.0, usableH);
 
             if (parameters.CreateSheetBorder)
             {
@@ -181,10 +232,180 @@ namespace NMDRAW.Geometry
                 };
             }
 
+            if (usableW <= 0.05 || usableH <= 0.05)
+                return result;
+
+            BoundingBox2D srcBounds = BoundingBox2D.Empty;
+            foreach (var e in sourceEntities)
+            {
+                if (e != null)
+                    srcBounds.Include(e.GetBounds());
+            }
+            if (srcBounds.IsEmpty || srcBounds.Width <= 1e-6 || srcBounds.Height <= 1e-6)
+                return result;
+
+            result.PartBoundsWidthMm = srcBounds.Width;
+            result.PartBoundsHeightMm = srcBounds.Height;
+
+            Point2D pivot = srcBounds.Center;
+
+            // 1. Seçili nesnelerden gerçek katı siluet poligonunu çıkar (açık çizgilerde dış taşma yapmadan)
+            Paths64 baseSolid = ExtractSolidSilhouette(sourceEntities, srcBounds, out double partAreaMm2);
+            if (baseSolid.Count == 0)
+                return result;
+
+            result.SinglePartAreaMm2 = partAreaMm2;
+
+            // 2. Seçilen dizilim yöntemi ve açı iznine göre gerekli açıları belirle
+            HashSet<int> neededAngleKeys = DetermineNeededAngles(parameters.LayoutMethod, parameters.RotationMode);
+            var variantMap = new Dictionary<int, OrientedVariant>();
+            foreach (int angKey in neededAngleKeys.OrderBy(a => a))
+            {
+                var v = BuildOrientedVariant(sourceEntities, baseSolid, pivot, angKey, spacing);
+                if (v != null)
+                    variantMap[angKey] = v;
+            }
+
+            if (variantMap.Count == 0)
+                return result;
+
+            // Artık boşluk doldurma (FillResidualStrips) için izinli temel açılar
+            List<OrientedVariant> fillVariants = parameters.FillResidualGaps
+                ? GetAllowedFillerVariants(variantMap, parameters.RotationMode, parameters.LayoutMethod)
+                : new List<OrientedVariant>();
+
+            var candidates = new List<CandidateLayout>();
+            NestLayoutMethod method = parameters.LayoutMethod;
+
+            // === STRATEJİ DEĞERLENDİRME ===
+            if (method == NestLayoutMethod.GridStraight || method == NestLayoutMethod.AutoMax)
+            {
+                foreach (int ang in GetOrthogonalAnglesForRotation(parameters.RotationMode))
+                {
+                    if (variantMap.TryGetValue(ang, out OrientedVariant v))
+                        candidates.Add(EvaluateStraightGrid(v, fillVariants, usableW, usableH));
+                }
+            }
+
+            if (method == NestLayoutMethod.StaggeredHorizontal || method == NestLayoutMethod.AutoMax)
+            {
+                foreach (int ang in GetOrthogonalAnglesForRotation(parameters.RotationMode))
+                {
+                    if (variantMap.TryGetValue(ang, out OrientedVariant v))
+                        candidates.Add(EvaluateStaggeredHorizontal(v, fillVariants, usableW, usableH));
+                }
+            }
+
+            if (method == NestLayoutMethod.StaggeredVertical || method == NestLayoutMethod.AutoMax)
+            {
+                foreach (int ang in GetOrthogonalAnglesForRotation(parameters.RotationMode))
+                {
+                    if (variantMap.TryGetValue(ang, out OrientedVariant v))
+                        candidates.Add(EvaluateStaggeredVertical(v, fillVariants, usableW, usableH));
+                }
+            }
+
+            if (method == NestLayoutMethod.InterlockPair0_180 ||
+                (method == NestLayoutMethod.AutoMax && parameters.RotationMode != NestRotationMode.FixedZeroOnly))
+            {
+                if (variantMap.TryGetValue(0, out OrientedVariant v0) && variantMap.TryGetValue(180, out OrientedVariant v180))
+                {
+                    candidates.Add(EvaluateInterlockedPairStrategy(v0, v180, fillVariants, usableW, usableH, verticalPairing: true));
+                    candidates.Add(EvaluateInterlockedPairStrategy(v0, v180, fillVariants, usableW, usableH, verticalPairing: false));
+                }
+            }
+
+            if (method == NestLayoutMethod.InterlockPair90_270 ||
+                (method == NestLayoutMethod.AutoMax && parameters.RotationMode == NestRotationMode.AllAnglesInterlock))
+            {
+                if (variantMap.TryGetValue(90, out OrientedVariant v90) && variantMap.TryGetValue(270, out OrientedVariant v270))
+                {
+                    candidates.Add(EvaluateInterlockedPairStrategy(v90, v270, fillVariants, usableW, usableH, verticalPairing: true));
+                    candidates.Add(EvaluateInterlockedPairStrategy(v90, v270, fillVariants, usableW, usableH, verticalPairing: false));
+                }
+            }
+
+            if (method == NestLayoutMethod.AlternatingRowMirror ||
+                (method == NestLayoutMethod.AutoMax && parameters.RotationMode != NestRotationMode.FixedZeroOnly))
+            {
+                if (variantMap.TryGetValue(0, out OrientedVariant v0) && variantMap.TryGetValue(180, out OrientedVariant v180))
+                {
+                    candidates.Add(EvaluateAlternatingRowsOrCols(v0, v180, fillVariants, usableW, usableH, alternateRows: true));
+                    candidates.Add(EvaluateAlternatingRowsOrCols(v0, v180, fillVariants, usableW, usableH, alternateRows: false));
+                }
+                if ((method == NestLayoutMethod.AlternatingRowMirror || method == NestLayoutMethod.AutoMax) &&
+                    parameters.RotationMode == NestRotationMode.AllAnglesInterlock &&
+                    variantMap.TryGetValue(90, out OrientedVariant v90) &&
+                    variantMap.TryGetValue(270, out OrientedVariant v270))
+                {
+                    candidates.Add(EvaluateAlternatingRowsOrCols(v90, v270, fillVariants, usableW, usableH, alternateRows: true));
+                    candidates.Add(EvaluateAlternatingRowsOrCols(v90, v270, fillVariants, usableW, usableH, alternateRows: false));
+                }
+            }
+
+            if (method == NestLayoutMethod.MixedBlock0_90 ||
+                (method == NestLayoutMethod.AutoMax && parameters.RotationMode == NestRotationMode.AllAnglesInterlock))
+            {
+                if (variantMap.TryGetValue(0, out OrientedVariant v0) && variantMap.TryGetValue(90, out OrientedVariant v90))
+                {
+                    candidates.Add(EvaluateMixedZeroNinetyBlocks(v0, v90, fillVariants, usableW, usableH));
+                }
+            }
+
+            if (method == NestLayoutMethod.MultiAngleOptimal ||
+                (method == NestLayoutMethod.AutoMax && parameters.RotationMode == NestRotationMode.AllAnglesInterlock))
+            {
+                int[] fineAngles = method == NestLayoutMethod.MultiAngleOptimal
+                    ? new[] { 0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165 }
+                    : new[] { 30, 45, 60, 120, 135, 150 };
+
+                var scoredAngles = new List<(int Ang, double PitchArea)>();
+                foreach (int ang in fineAngles)
+                {
+                    if (!variantMap.TryGetValue(ang, out OrientedVariant va))
+                        continue;
+
+                    candidates.Add(EvaluateStraightGrid(va, fillVariants, usableW, usableH));
+                    candidates.Add(EvaluateStaggeredHorizontal(va, fillVariants, usableW, usableH));
+                    scoredAngles.Add((ang, va.TrueWidth * va.TrueHeight));
+                }
+
+                if (method == NestLayoutMethod.MultiAngleOptimal)
+                {
+                    foreach (var topAng in scoredAngles.OrderBy(s => s.PitchArea).Take(3))
+                    {
+                        int mateAng = (topAng.Ang + 180) % 360;
+                        if (!variantMap.TryGetValue(mateAng, out OrientedVariant vMate))
+                        {
+                            vMate = BuildOrientedVariant(sourceEntities, baseSolid, pivot, mateAng, spacing);
+                            if (vMate != null) variantMap[mateAng] = vMate;
+                        }
+                        if (vMate != null && variantMap.TryGetValue(topAng.Ang, out OrientedVariant vMain))
+                        {
+                            candidates.Add(EvaluateInterlockedPairStrategy(vMain, vMate, fillVariants, usableW, usableH, verticalPairing: true));
+                            candidates.Add(EvaluateInterlockedPairStrategy(vMain, vMate, fillVariants, usableW, usableH, verticalPairing: false));
+                        }
+                    }
+                }
+            }
+
+            // En yüksek parça adedini veren, eşitlikte 0° düz hizalamayı ve en kompakt kaplama alanını seçen kazananı bul!
+            CandidateLayout winner = candidates
+                .Where(c => c != null && c.Placements.Count > 0)
+                .OrderByDescending(c => c.Placements.Count)
+                .ThenBy(c => Math.Round(c.CompactnessScore, 1))
+                .ThenBy(c => c.PrimaryAnglePriority)
+                .FirstOrDefault();
+
             if (winner == null)
                 return result;
 
+            // Sınır taşma mikro-düzeltmesi ve Hizalama (Sol-Alt / Ortala / Eşit Dağıt)
+            ClampAndAlignPlacements(winner.Placements, variantMap, usableW, usableH, parameters.Alignment, out double usedW, out double usedH);
+
             result.StrategyName = winner.Name;
+            result.UsedBoundsWidthMm = usedW;
+            result.UsedBoundsHeightMm = usedH;
             result.Placements.AddRange(winner.Placements);
 
             // Seçilen yerleşimleri gerçek CAD nesnelerine dönüştür (tüm Yay/Bulge/Katman/Renk özellikleri korunur)
@@ -195,6 +416,7 @@ namespace NMDRAW.Geometry
 
                 foreach (var src in sourceEntities)
                 {
+                    if (src == null) continue;
                     var clone = src.Clone();
                     if (Math.Abs(pl.AngleDegrees) > 1e-6)
                         EntityTransformService.RotateInPlace(clone, pivot, pl.AngleDegrees);
@@ -206,14 +428,109 @@ namespace NMDRAW.Geometry
             return result;
         }
 
-        #region 1. Gerçek Şekil Siluet Çıkarımı & Dönüşüm
+        private static HashSet<int> DetermineNeededAngles(NestLayoutMethod method, NestRotationMode rotMode)
+        {
+            var set = new HashSet<int> { 0 };
+            if (rotMode == NestRotationMode.ZeroAnd180Only)
+            {
+                set.Add(180);
+            }
+            else if (rotMode == NestRotationMode.AllAnglesInterlock)
+            {
+                set.Add(90);
+                set.Add(180);
+                set.Add(270);
+            }
 
-        private static Paths64 ExtractSolidSilhouette(IReadOnlyList<CadEntity> entities, out double areaMm2)
+            switch (method)
+            {
+                case NestLayoutMethod.InterlockPair0_180:
+                case NestLayoutMethod.AlternatingRowMirror:
+                    set.Add(0);
+                    set.Add(180);
+                    if (rotMode == NestRotationMode.AllAnglesInterlock)
+                    {
+                        set.Add(90);
+                        set.Add(270);
+                    }
+                    break;
+
+                case NestLayoutMethod.InterlockPair90_270:
+                    set.Add(90);
+                    set.Add(270);
+                    break;
+
+                case NestLayoutMethod.MixedBlock0_90:
+                    set.Add(0);
+                    set.Add(90);
+                    break;
+
+                case NestLayoutMethod.MultiAngleOptimal:
+                    for (int a = 0; a < 180; a += 15)
+                        set.Add(a);
+                    set.Add(180);
+                    set.Add(270);
+                    break;
+
+                case NestLayoutMethod.AutoMax:
+                    if (rotMode == NestRotationMode.AllAnglesInterlock)
+                    {
+                        set.Add(30);
+                        set.Add(45);
+                        set.Add(60);
+                        set.Add(120);
+                        set.Add(135);
+                        set.Add(150);
+                    }
+                    break;
+            }
+
+            return set;
+        }
+
+        private static int[] GetOrthogonalAnglesForRotation(NestRotationMode rotMode)
+        {
+            if (rotMode == NestRotationMode.FixedZeroOnly)
+                return new[] { 0 };
+            if (rotMode == NestRotationMode.ZeroAnd180Only)
+                return new[] { 0, 180 };
+            return new[] { 0, 90, 180, 270 };
+        }
+
+        private static List<OrientedVariant> GetAllowedFillerVariants(
+            Dictionary<int, OrientedVariant> variantMap,
+            NestRotationMode rotMode,
+            NestLayoutMethod method)
+        {
+            var list = new List<OrientedVariant>();
+            int[] allowed;
+            if (method == NestLayoutMethod.MultiAngleOptimal)
+                allowed = new[] { 0, 30, 45, 60, 90, 120, 135, 150, 180, 270 };
+            else if (method == NestLayoutMethod.MixedBlock0_90)
+                allowed = new[] { 0, 90 };
+            else if (method == NestLayoutMethod.InterlockPair90_270)
+                allowed = new[] { 90, 270, 0, 180 };
+            else if (method == NestLayoutMethod.InterlockPair0_180)
+                allowed = rotMode == NestRotationMode.AllAnglesInterlock ? new[] { 0, 180, 90, 270 } : new[] { 0, 180 };
+            else
+                allowed = GetOrthogonalAnglesForRotation(rotMode);
+
+            foreach (int a in allowed)
+            {
+                if (variantMap.TryGetValue(a, out OrientedVariant v))
+                    list.Add(v);
+            }
+            return list;
+        }
+
+        #region 1. Hassas Gerçek Şekil Siluet Çıkarımı & Tam Sınır Varyant Oluşturma
+
+        private static Paths64 ExtractSolidSilhouette(IReadOnlyList<CadEntity> entities, BoundingBox2D exactSrcBounds, out double areaMm2)
         {
             areaMm2 = 0.0;
             var clones = entities.Where(e => e != null).Select(e => e.Clone()).ToList();
 
-            // Açık çizgi ve yaylardan oluşan kapalı profil konturlarını geçici olarak birleştir
+            // Açık çizgi ve yaylardan oluşan kapalı konturları otomatik birleştir
             var joinSvc = new PeditJoinService();
             var joinRes = joinSvc.JoinEntities(clones, 0.05);
 
@@ -243,7 +560,7 @@ namespace NMDRAW.Geometry
 
                     case CadPolyline poly:
                     {
-                        var pts = SamplePolyline(poly, chordTolMm: 0.25);
+                        var pts = SamplePolyline(poly, chordTolMm: 0.02);
                         if (pts.Count < 2) break;
                         bool isClosed = poly.IsClosed || (pts.Count >= 3 && pts[0].DistanceTo(pts[pts.Count - 1]) <= 0.05);
                         if (isClosed && pts.Count >= 3)
@@ -289,128 +606,463 @@ namespace NMDRAW.Geometry
                         }
                         break;
                     }
+
+                    case CadRasterImage img:
+                    {
+                        var b = img.GetBounds();
+                        if (!b.IsEmpty)
+                        {
+                            var rectPts = new List<Point2D>
+                            {
+                                new Point2D(b.MinX, b.MinY),
+                                new Point2D(b.MaxX, b.MinY),
+                                new Point2D(b.MaxX, b.MaxY),
+                                new Point2D(b.MinX, b.MaxY)
+                            };
+                            var path = ToPath64(rectPts);
+                            EnsurePositiveOrientation(path);
+                            closedSolids.Add(path);
+                        }
+                        break;
+                    }
                 }
             }
 
             var combined = new Paths64();
             if (closedSolids.Count > 0)
             {
-                // Tüm kapalı konturların içini dolu gövde olarak birleştir
-                combined.AddRange(Clipper.Union(closedSolids, FillRule.Positive));
+                // Dış konturları birleştir (iç delikler parça siluetinin içinde kaldığı için dış zarfı koru)
+                combined.AddRange(Clipper.Union(closedSolids, FillRule.NonZero));
             }
 
             if (openStrokes.Count > 0)
             {
+                // Açık çizgilere yalnızca ince temas kalınlığı (0.02 mm) ver ve parçanın gerçek dış sınırına kırp
+                // Böylece 9.0 yüksekliğindeki açık çizgi grubunun boyu asla 9.0'ı aşmaz!
                 var co = new ClipperOffset();
-                co.AddPaths(openStrokes, JoinType.Round, EndType.Round);
+                co.AddPaths(openStrokes, JoinType.Square, EndType.Butt);
                 var strokePolys = new Paths64();
-                co.Execute(0.6 * Scale, strokePolys);
+                co.Execute(0.02 * Scale, strokePolys);
+
+                var clipBox = new Path64
+                {
+                    new Point64((long)Math.Round(exactSrcBounds.MinX * Scale), (long)Math.Round(exactSrcBounds.MinY * Scale)),
+                    new Point64((long)Math.Round(exactSrcBounds.MaxX * Scale), (long)Math.Round(exactSrcBounds.MinY * Scale)),
+                    new Point64((long)Math.Round(exactSrcBounds.MaxX * Scale), (long)Math.Round(exactSrcBounds.MaxY * Scale)),
+                    new Point64((long)Math.Round(exactSrcBounds.MinX * Scale), (long)Math.Round(exactSrcBounds.MaxY * Scale))
+                };
+                strokePolys = Clipper.Intersect(strokePolys, new Paths64 { clipBox }, FillRule.NonZero);
+
                 combined.AddRange(strokePolys);
                 combined = Clipper.Union(combined, FillRule.NonZero);
             }
 
             if (combined.Count == 0)
-                return combined;
+            {
+                // Yedek: sınır kutusu poligonu
+                var fallbackRect = new Path64
+                {
+                    new Point64((long)Math.Round(exactSrcBounds.MinX * Scale), (long)Math.Round(exactSrcBounds.MinY * Scale)),
+                    new Point64((long)Math.Round(exactSrcBounds.MaxX * Scale), (long)Math.Round(exactSrcBounds.MinY * Scale)),
+                    new Point64((long)Math.Round(exactSrcBounds.MaxX * Scale), (long)Math.Round(exactSrcBounds.MaxY * Scale)),
+                    new Point64((long)Math.Round(exactSrcBounds.MinX * Scale), (long)Math.Round(exactSrcBounds.MaxY * Scale))
+                };
+                combined.Add(fallbackRect);
+            }
 
-            combined = Clipper.SimplifyPaths(combined, 0.12 * Scale, isClosedPaths: true);
+            combined = Clipper.SimplifyPaths(combined, 0.002 * Scale, isClosedPaths: true);
             double rawArea = Math.Abs(Clipper.Area(combined)) / (Scale * Scale);
-            areaMm2 = Math.Max(1.0, rawArea);
+            areaMm2 = Math.Max(0.01, rawArea);
             return combined;
         }
 
-        private static OrientedVariant BuildOrientedVariant(Paths64 baseSolid, Point2D pivot, double angleDeg, double halfGap)
+        private static OrientedVariant BuildOrientedVariant(
+            IReadOnlyList<CadEntity> sourceEntities,
+            Paths64 baseSolid,
+            Point2D pivot,
+            int angleKey,
+            double spacing)
         {
+            double angleDeg = angleKey;
+
+            // 1) CAD nesnelerinin analitik döndürülmüş tam sınır kutusunu hesapla (kiriş yaklaşıklama hatası = 0!)
+            BoundingBox2D exactRotBounds = BoundingBox2D.Empty;
+            foreach (var src in sourceEntities)
+            {
+                if (src == null) continue;
+                var clone = src.Clone();
+                if (Math.Abs(angleDeg) > 1e-9)
+                    EntityTransformService.RotateInPlace(clone, pivot, angleDeg);
+                exactRotBounds.Include(clone.GetBounds());
+            }
+
+            if (exactRotBounds.IsEmpty || exactRotBounds.Width <= 1e-6 || exactRotBounds.Height <= 1e-6)
+                return null;
+
+            double trueW = exactRotBounds.Width;
+            double trueH = exactRotBounds.Height;
+            double normDx = -exactRotBounds.MinX;
+            double normDy = -exactRotBounds.MinY;
+
+            long maxX64 = (long)Math.Round(trueW * Scale);
+            long maxY64 = (long)Math.Round(trueH * Scale);
+            if (maxX64 <= 0 || maxY64 <= 0)
+                return null;
+
             double rad = angleDeg * Math.PI / 180.0;
             double cos = Math.Cos(rad);
             double sin = Math.Sin(rad);
-            double pivX = pivot.X * Scale;
-            double pivY = pivot.Y * Scale;
 
-            var rotated = new Paths64(baseSolid.Count);
+            var normalizedSolid = new Paths64(baseSolid.Count);
             foreach (var path in baseSolid)
             {
                 var rp = new Path64(path.Count);
                 foreach (var pt in path)
                 {
-                    double dx = pt.X - pivX;
-                    double dy = pt.Y - pivY;
-                    long rx = (long)Math.Round(pivX + dx * cos - dy * sin);
-                    long ry = (long)Math.Round(pivY + dx * sin + dy * cos);
-                    rp.Add(new Point64(rx, ry));
+                    double wx = pt.X / Scale;
+                    double wy = pt.Y / Scale;
+                    double dx = wx - pivot.X;
+                    double dy = wy - pivot.Y;
+                    double rx = pivot.X + dx * cos - dy * sin + normDx;
+                    double ry = pivot.Y + dx * sin + dy * cos + normDy;
+                    long ix = Math.Max(0L, Math.Min(maxX64, (long)Math.Round(rx * Scale)));
+                    long iy = Math.Max(0L, Math.Min(maxY64, (long)Math.Round(ry * Scale)));
+                    rp.Add(new Point64(ix, iy));
                 }
-                rotated.Add(rp);
+                normalizedSolid.Add(rp);
             }
 
-            Rect64 tightBounds = Clipper.GetBounds(rotated);
-            if (tightBounds.Width <= 0 || tightBounds.Height <= 0)
-                return null;
+            double halfGap = spacing > 1e-6 ? spacing * 0.5 : 0.0;
+            Paths64 collisionPaths;
 
-            long shiftX = -tightBounds.left;
-            long shiftY = -tightBounds.top;
-            Paths64 normalizedSolid = Clipper.TranslatePaths(rotated, shiftX, shiftY);
-
-            double trueW = tightBounds.Width / Scale;
-            double trueH = tightBounds.Height / Scale;
-
-            // Parçalar arası tam 'spacing' boşluğu garantilemek için her parçayı halfGap kadar dışa şişir
-            var co = new ClipperOffset(miterLimit: 2.2, arcTolerance: 0.15 * Scale);
-            co.AddPaths(normalizedSolid, JoinType.Miter, EndType.Polygon);
-            var inflated = new Paths64();
-            co.Execute(halfGap * Scale, inflated);
-            inflated = Clipper.SimplifyPaths(inflated, 0.12 * Scale, isClosedPaths: true);
+            if (halfGap <= 1e-6)
+            {
+                // Boşluk = 0 modunda yapay şişirme YAPILMAZ!
+                // Böylece 54 boyundaki alana 9 boyundaki parçadan tam 6 satır (6 × 9 = 54) sıfır kayıpla sığar!
+                collisionPaths = normalizedSolid;
+            }
+            else
+            {
+                // Boşluk > 0 modunda Öklid mesafesini koruyan yuvarlak köşe (Round) ofset kullan
+                // (Miter köşe sivriltmesi yıldız/üçgen gibi dar açılı parçalarda gereksiz mesafe açmasını önler)
+                var co = new ClipperOffset(miterLimit: 2.0, arcTolerance: Math.Max(2.0, 0.005 * Scale));
+                co.AddPaths(normalizedSolid, JoinType.Round, EndType.Polygon);
+                var inflated = new Paths64();
+                co.Execute(halfGap * Scale, inflated);
+                collisionPaths = Clipper.SimplifyPaths(inflated, 0.003 * Scale, isClosedPaths: true);
+                if (collisionPaths.Count == 0)
+                    collisionPaths = normalizedSolid;
+            }
 
             return new OrientedVariant
             {
+                AngleKey = angleKey,
                 AngleDegrees = angleDeg,
-                NormDx = shiftX / Scale,
-                NormDy = shiftY / Scale,
+                NormDx = normDx,
+                NormDy = normDy,
                 TrueWidth = trueW,
                 TrueHeight = trueH,
-                CollisionPaths = inflated,
+                RawSolidPaths = normalizedSolid,
+                CollisionPaths = collisionPaths,
+                Spacing = spacing,
                 HalfGap = halfGap
             };
         }
 
+        private static int GetAnglePriority(double angleDeg)
+        {
+            int a = ((int)Math.Round(angleDeg) % 360 + 360) % 360;
+            if (a == 0) return 0;
+            if (a == 90 || a == 180 || a == 270) return 1;
+            return 2;
+        }
+
         #endregion
 
-        #region 2. Karşılıklı İç İçe Kenetlemeli Çift (0° + 180°) Stratejisi
+        #region 2. Düz Izgara & Yatay/Dikey Petek (Kaydırmalı) Dizilim Yöntemleri
+
+        private static CandidateLayout EvaluateStraightGrid(
+            OrientedVariant primary,
+            List<OrientedVariant> fillVariants,
+            double usableW,
+            double usableH)
+        {
+            var layout = new CandidateLayout
+            {
+                Name = string.Format(CultureInfo.InvariantCulture, "Düz Izgara ({0:0}°)", primary.AngleDegrees),
+                PrimaryAnglePriority = GetAnglePriority(primary.AngleDegrees)
+            };
+
+            if (primary.TrueWidth > usableW + BoundaryFitEpsMm || primary.TrueHeight > usableH + BoundaryFitEpsMm)
+                return layout;
+
+            double stepX = ComputeSelfPitchX(primary);
+            double stepY = ComputeSelfPitchY(primary);
+
+            var placedObstacle = new Paths64();
+            double maxRight = 0.0;
+            double maxTop = 0.0;
+
+            int row = 0;
+            while (true)
+            {
+                double y = row * stepY;
+                if (y + primary.TrueHeight > usableH + BoundaryFitEpsMm)
+                    break;
+
+                int col = 0;
+                while (true)
+                {
+                    double x = col * stepX;
+                    if (x + primary.TrueWidth > usableW + BoundaryFitEpsMm)
+                        break;
+
+                    layout.Placements.Add(new NestPlacement
+                    {
+                        AngleDegrees = primary.AngleDegrees,
+                        NormDx = primary.NormDx,
+                        NormDy = primary.NormDy,
+                        LocalX = x,
+                        LocalY = y
+                    });
+
+                    placedObstacle.AddRange(TranslateMm(primary.CollisionPaths, x, y));
+                    if (x + primary.TrueWidth > maxRight) maxRight = x + primary.TrueWidth;
+                    if (y + primary.TrueHeight > maxTop) maxTop = y + primary.TrueHeight;
+                    col++;
+                }
+                row++;
+            }
+
+            if (fillVariants != null && fillVariants.Count > 0)
+                FillResidualStrips(layout, placedObstacle, fillVariants, usableW, usableH, maxRight, maxTop);
+
+            layout.CompactnessScore = ComputeCompactness(layout.Placements, primary, fillVariants);
+            return layout;
+        }
+
+        private static CandidateLayout EvaluateStaggeredHorizontal(
+            OrientedVariant primary,
+            List<OrientedVariant> fillVariants,
+            double usableW,
+            double usableH)
+        {
+            var best = new CandidateLayout
+            {
+                Name = string.Format(CultureInfo.InvariantCulture, "Yatay Petek Kaydırmalı ({0:0}°)", primary.AngleDegrees),
+                PrimaryAnglePriority = GetAnglePriority(primary.AngleDegrees)
+            };
+
+            if (primary.TrueWidth > usableW + BoundaryFitEpsMm || primary.TrueHeight > usableH + BoundaryFitEpsMm)
+                return best;
+
+            double stepX = ComputeSelfPitchX(primary);
+
+            Paths64 periodicRowBase = BuildPeriodicStripX(primary.CollisionPaths, stepX);
+
+            // Farklı şekiller (daire = 0.5, asimetrik L/üçgen = 0.25..0.75) için en derin cep kaydırma oranlarını tara
+            double[] testFractions = { 0.5, 1.0 / 3.0, 2.0 / 3.0, 0.25, 0.75 };
+            foreach (double frac in testFractions)
+            {
+                double staggerX = stepX * frac;
+                double maxPossibleStepY = primary.TrueHeight + primary.Spacing;
+                double rawStepY = FindMinContactDistance(
+                    periodicRowBase,
+                    primary.CollisionPaths,
+                    staggerX,
+                    0.0,
+                    0.0,
+                    1.0,
+                    maxPossibleStepY + primary.HalfGap * 2.0 + 1.0);
+
+                double stepY = ClampExactPitch(rawStepY, maxPossibleStepY);
+                stepY = Math.Max(0.05, stepY);
+
+                var trial = new CandidateLayout
+                {
+                    Name = best.Name,
+                    PrimaryAnglePriority = best.PrimaryAnglePriority
+                };
+
+                var placedObstacle = new Paths64();
+                double maxRight = 0.0;
+                double maxTop = 0.0;
+
+                int row = 0;
+                while (true)
+                {
+                    double y = row * stepY;
+                    if (y + primary.TrueHeight > usableH + BoundaryFitEpsMm)
+                        break;
+
+                    double rowOffsetX = (row % 2 == 1) ? staggerX : 0.0;
+                    // Eğer kaydırılmış satıra 1 parça bile sığmıyorsa kaydırmasız dene (ancak çakışma kontrolüyle)
+                    int col = 0;
+                    while (true)
+                    {
+                        double x = rowOffsetX + col * stepX;
+                        if (x + primary.TrueWidth > usableW + BoundaryFitEpsMm)
+                            break;
+
+                        trial.Placements.Add(new NestPlacement
+                        {
+                            AngleDegrees = primary.AngleDegrees,
+                            NormDx = primary.NormDx,
+                            NormDy = primary.NormDy,
+                            LocalX = x,
+                            LocalY = y
+                        });
+
+                        placedObstacle.AddRange(TranslateMm(primary.CollisionPaths, x, y));
+                        if (x + primary.TrueWidth > maxRight) maxRight = x + primary.TrueWidth;
+                        if (y + primary.TrueHeight > maxTop) maxTop = y + primary.TrueHeight;
+                        col++;
+                    }
+                    row++;
+                }
+
+                if (fillVariants != null && fillVariants.Count > 0)
+                    FillResidualStrips(trial, placedObstacle, fillVariants, usableW, usableH, maxRight, maxTop);
+
+                trial.CompactnessScore = ComputeCompactness(trial.Placements, primary, fillVariants);
+                if (IsBetterCandidate(trial, best))
+                    best = trial;
+            }
+
+            return best;
+        }
+
+        private static CandidateLayout EvaluateStaggeredVertical(
+            OrientedVariant primary,
+            List<OrientedVariant> fillVariants,
+            double usableW,
+            double usableH)
+        {
+            var best = new CandidateLayout
+            {
+                Name = string.Format(CultureInfo.InvariantCulture, "Dikey Petek Kaydırmalı ({0:0}°)", primary.AngleDegrees),
+                PrimaryAnglePriority = GetAnglePriority(primary.AngleDegrees)
+            };
+
+            if (primary.TrueWidth > usableW + BoundaryFitEpsMm || primary.TrueHeight > usableH + BoundaryFitEpsMm)
+                return best;
+
+            double stepY = ComputeSelfPitchY(primary);
+
+            Paths64 periodicColBase = BuildPeriodicStripY(primary.CollisionPaths, stepY);
+
+            double[] testFractions = { 0.5, 1.0 / 3.0, 2.0 / 3.0 };
+            foreach (double frac in testFractions)
+            {
+                double staggerY = stepY * frac;
+                double maxPossibleStepX = primary.TrueWidth + primary.Spacing;
+                double rawStepX = FindMinContactDistance(
+                    periodicColBase,
+                    primary.CollisionPaths,
+                    0.0,
+                    staggerY,
+                    1.0,
+                    0.0,
+                    maxPossibleStepX + primary.HalfGap * 2.0 + 1.0);
+
+                double stepX = ClampExactPitch(rawStepX, maxPossibleStepX);
+                stepX = Math.Max(0.05, stepX);
+
+                var trial = new CandidateLayout
+                {
+                    Name = best.Name,
+                    PrimaryAnglePriority = best.PrimaryAnglePriority
+                };
+
+                var placedObstacle = new Paths64();
+                double maxRight = 0.0;
+                double maxTop = 0.0;
+
+                int col = 0;
+                while (true)
+                {
+                    double x = col * stepX;
+                    if (x + primary.TrueWidth > usableW + BoundaryFitEpsMm)
+                        break;
+
+                    double colOffsetY = (col % 2 == 1) ? staggerY : 0.0;
+                    int row = 0;
+                    while (true)
+                    {
+                        double y = colOffsetY + row * stepY;
+                        if (y + primary.TrueHeight > usableH + BoundaryFitEpsMm)
+                            break;
+
+                        trial.Placements.Add(new NestPlacement
+                        {
+                            AngleDegrees = primary.AngleDegrees,
+                            NormDx = primary.NormDx,
+                            NormDy = primary.NormDy,
+                            LocalX = x,
+                            LocalY = y
+                        });
+
+                        placedObstacle.AddRange(TranslateMm(primary.CollisionPaths, x, y));
+                        if (x + primary.TrueWidth > maxRight) maxRight = x + primary.TrueWidth;
+                        if (y + primary.TrueHeight > maxTop) maxTop = y + primary.TrueHeight;
+                        row++;
+                    }
+                    col++;
+                }
+
+                if (fillVariants != null && fillVariants.Count > 0)
+                    FillResidualStrips(trial, placedObstacle, fillVariants, usableW, usableH, maxRight, maxTop);
+
+                trial.CompactnessScore = ComputeCompactness(trial.Placements, primary, fillVariants);
+                if (IsBetterCandidate(trial, best))
+                    best = trial;
+            }
+
+            return best;
+        }
+
+        #endregion
+
+        #region 3. Karşılıklı Çift (0°+180° / 90°+270°) & Satır Dönüşümlü Ters-Düz Stratejileri
 
         private static CandidateLayout EvaluateInterlockedPairStrategy(
             OrientedVariant vA,
             OrientedVariant vB,
-            List<OrientedVariant> allVariants,
+            List<OrientedVariant> fillVariants,
             double usableW,
             double usableH,
             bool verticalPairing)
         {
+            string anglePairLabel = string.Format(CultureInfo.InvariantCulture, "{0:0}°+{1:0}°", vA.AngleDegrees, vB.AngleDegrees);
             var layout = new CandidateLayout
             {
-                Name = verticalPairing ? "Karşılıklı Dikey Kenetleme (0°+180°)" : "Karşılıklı Yatay Kenetleme (0°+180°)"
+                Name = verticalPairing
+                    ? ("Karşılıklı Dikey Çift (" + anglePairLabel + ")")
+                    : ("Karşılıklı Yatay Çift (" + anglePairLabel + ")"),
+                PrimaryAnglePriority = GetAnglePriority(vA.AngleDegrees)
             };
 
-            if (vA.TrueWidth > usableW + 1e-5 || vA.TrueHeight > usableH + 1e-5)
+            if (vA.TrueWidth > usableW + BoundaryFitEpsMm || vA.TrueHeight > usableH + BoundaryFitEpsMm)
                 return layout;
 
-            // En sıkı iç içe geçen (A, B) çift bağıl konum adaylarını (relX, relY) tara!
             var rawPairs = new List<(double RelX, double RelY, double PairW, double PairH, bool IsFlush)>();
+            const int transverseSamples = 37;
 
-            const int transverseSamples = 25;
             if (verticalPairing)
             {
-                // B'yi A'nın üstüne/içine dikey yaklaştır (dx = 0 tam hizalı kenetleme dahil!)
                 for (int i = 0; i < transverseSamples; i++)
                 {
-                    double frac = (i == 0) ? 0.0 : (-0.60 + 1.20 * (i - 1) / (transverseSamples - 2));
+                    double frac = (i == 0) ? 0.0 : (-0.75 + 1.50 * (i - 1) / (transverseSamples - 2));
                     double testDx = frac * vA.TrueWidth;
 
                     double minX = Math.Min(0.0, testDx);
                     double maxX = Math.Max(vA.TrueWidth, testDx + vB.TrueWidth);
-                    if (maxX - minX > usableW + 1e-5)
+                    if (maxX - minX > usableW + BoundaryFitEpsMm)
                         continue;
 
-                    // Hem yukarıdan aşağıya (+Y) hem aşağıdan yukarıya (-Y) kenetlemeyi dene!
                     foreach (double dirSign in new[] { 1.0, -1.0 })
                     {
+                        double maxDist = vA.TrueHeight + vB.TrueHeight + vA.Spacing + 1.0;
                         double contactDist = FindMinContactDistance(
                             vA.CollisionPaths,
                             vB.CollisionPaths,
@@ -418,7 +1070,7 @@ namespace NMDRAW.Geometry
                             0.0,
                             0.0,
                             dirSign,
-                            maxDist: vA.TrueHeight + vB.TrueHeight + vA.HalfGap * 3.0);
+                            maxDist);
 
                         double ry = dirSign * contactDist;
                         double minY = Math.Min(0.0, ry);
@@ -426,7 +1078,7 @@ namespace NMDRAW.Geometry
                         double pairH = maxY - minY;
                         double pairW = maxX - minX;
 
-                        if (pairH > usableH + 1e-5)
+                        if (pairH > usableH + BoundaryFitEpsMm)
                             continue;
 
                         rawPairs.Add((testDx, ry, pairW, pairH, Math.Abs(testDx) < 1e-6));
@@ -435,19 +1087,19 @@ namespace NMDRAW.Geometry
             }
             else
             {
-                // Yatay kenetleme: B'yi A'nın sağına/soluna iç içe yaklaştır
                 for (int i = 0; i < transverseSamples; i++)
                 {
-                    double frac = (i == 0) ? 0.0 : (-0.60 + 1.20 * (i - 1) / (transverseSamples - 2));
+                    double frac = (i == 0) ? 0.0 : (-0.75 + 1.50 * (i - 1) / (transverseSamples - 2));
                     double testDy = frac * vA.TrueHeight;
 
                     double minY = Math.Min(0.0, testDy);
                     double maxY = Math.Max(vA.TrueHeight, testDy + vB.TrueHeight);
-                    if (maxY - minY > usableH + 1e-5)
+                    if (maxY - minY > usableH + BoundaryFitEpsMm)
                         continue;
 
                     foreach (double dirSign in new[] { 1.0, -1.0 })
                     {
+                        double maxDist = vA.TrueWidth + vB.TrueWidth + vA.Spacing + 1.0;
                         double contactDist = FindMinContactDistance(
                             vA.CollisionPaths,
                             vB.CollisionPaths,
@@ -455,7 +1107,7 @@ namespace NMDRAW.Geometry
                             testDy,
                             dirSign,
                             0.0,
-                            maxDist: vA.TrueWidth + vB.TrueWidth + vA.HalfGap * 3.0);
+                            maxDist);
 
                         double rx = dirSign * contactDist;
                         double minX = Math.Min(0.0, rx);
@@ -463,7 +1115,7 @@ namespace NMDRAW.Geometry
                         double pairW = maxX - minX;
                         double pairH = maxY - minY;
 
-                        if (pairW > usableW + 1e-5)
+                        if (pairW > usableW + BoundaryFitEpsMm)
                             continue;
 
                         rawPairs.Add((rx, testDy, pairW, pairH, Math.Abs(testDy) < 1e-6));
@@ -474,37 +1126,33 @@ namespace NMDRAW.Geometry
             if (rawPairs.Count == 0)
                 return layout;
 
-            // Farklı plaka oranlarında sütun/satır kaybı yaşamamak için en güçlü finalist çiftleri seç
             var finalists = new List<(double RelX, double RelY)>();
             void AddFinalist((double RelX, double RelY, double PairW, double PairH, bool IsFlush) cand)
             {
                 foreach (var f in finalists)
                 {
-                    if (Math.Abs(f.RelX - cand.RelX) < 0.4 && Math.Abs(f.RelY - cand.RelY) < 0.4)
+                    if (Math.Abs(f.RelX - cand.RelX) < 0.25 && Math.Abs(f.RelY - cand.RelY) < 0.25)
                         return;
                 }
                 finalists.Add((cand.RelX, cand.RelY));
             }
 
-            var bestFlush = rawPairs.Where(p => p.IsFlush).OrderBy(p => p.PairW * p.PairH).FirstOrDefault();
-            if (rawPairs.Any(p => p.IsFlush)) AddFinalist(bestFlush);
+            if (rawPairs.Any(p => p.IsFlush))
+                AddFinalist(rawPairs.Where(p => p.IsFlush).OrderBy(p => p.PairW * p.PairH).First());
             AddFinalist(rawPairs.OrderBy(p => p.PairW * p.PairH).First());
             AddFinalist(rawPairs.OrderBy(p => p.PairH).ThenBy(p => p.PairW).First());
             AddFinalist(rawPairs.OrderBy(p => p.PairW).ThenBy(p => p.PairH).First());
-            AddFinalist(rawPairs.OrderByDescending(p => Math.Floor(usableW / Math.Max(1.0, p.PairW)) * Math.Floor(usableH / Math.Max(1.0, p.PairH)))
-                                .ThenBy(p => p.PairW * p.PairH).First());
+            AddFinalist(rawPairs.OrderByDescending(p =>
+                Math.Floor((usableW + BoundaryFitEpsMm) / Math.Max(0.1, p.PairW)) *
+                Math.Floor((usableH + BoundaryFitEpsMm) / Math.Max(0.1, p.PairH)))
+                .ThenBy(p => p.PairW * p.PairH).First());
 
             CandidateLayout bestFinalLayout = layout;
             foreach (var fin in finalists)
             {
-                var trial = BuildPairGridLayout(layout.Name, vA, vB, allVariants, usableW, usableH, fin.RelX, fin.RelY);
-                if (trial.Placements.Count > bestFinalLayout.Placements.Count ||
-                    (trial.Placements.Count == bestFinalLayout.Placements.Count &&
-                     trial.Placements.Count > 0 &&
-                     trial.CompactnessScore < bestFinalLayout.CompactnessScore))
-                {
+                var trial = BuildPairGridLayout(layout.Name, vA, vB, fillVariants, usableW, usableH, fin.RelX, fin.RelY);
+                if (IsBetterCandidate(trial, bestFinalLayout))
                     bestFinalLayout = trial;
-                }
             }
 
             return bestFinalLayout;
@@ -514,15 +1162,18 @@ namespace NMDRAW.Geometry
             string strategyName,
             OrientedVariant vA,
             OrientedVariant vB,
-            List<OrientedVariant> allVariants,
+            List<OrientedVariant> fillVariants,
             double usableW,
             double usableH,
             double bestRelX,
             double bestRelY)
         {
-            var layout = new CandidateLayout { Name = strategyName };
+            var layout = new CandidateLayout
+            {
+                Name = strategyName,
+                PrimaryAnglePriority = GetAnglePriority(vA.AngleDegrees)
+            };
 
-            // Çifti sol-alt köşesi (0,0) olacak şekilde normalize et
             double pairShiftX = -Math.Min(0.0, bestRelX);
             double pairShiftY = -Math.Min(0.0, bestRelY);
             double aOffX = pairShiftX;
@@ -538,27 +1189,38 @@ namespace NMDRAW.Geometry
             pairCollision.AddRange(TranslateMm(vB.CollisionPaths, bOffX, bOffY));
             pairCollision = Clipper.Union(pairCollision, FillRule.NonZero);
 
-            // Ardışık çiftlerin birbirine ne kadar yaklaşabildiğini (stepX, stepY) hesapla
-            double stepX = FindMinContactDistance(pairCollision, pairCollision, 0.0, 0.0, 1.0, 0.0, pairWidth + vA.HalfGap * 4.0);
-            double stepY = FindMinContactDistance(pairCollision, pairCollision, 0.0, 0.0, 0.0, 1.0, pairHeight + vA.HalfGap * 4.0);
-            stepX = Math.Max(0.5, stepX);
-            stepY = Math.Max(0.5, stepY);
+            double maxStepX = pairWidth + vA.Spacing;
+            double maxStepY = pairHeight + vA.Spacing;
+            double stepX = ClampExactPitch(
+                FindMinContactDistance(pairCollision, pairCollision, 0.0, 0.0, 1.0, 0.0, maxStepX + vA.HalfGap * 2.0 + 1.0),
+                maxStepX);
+            double stepY = ClampExactPitch(
+                FindMinContactDistance(pairCollision, pairCollision, 0.0, 0.0, 0.0, 1.0, maxStepY + vA.HalfGap * 2.0 + 1.0),
+                maxStepY);
+            stepX = Math.Max(0.05, stepX);
+            stepY = Math.Max(0.05, stepY);
 
-            int cols = (int)Math.Floor((usableW - pairWidth + 1e-5) / stepX) + 1;
-            int rows = (int)Math.Floor((usableH - pairHeight + 1e-5) / stepY) + 1;
+            if (pairWidth > usableW + BoundaryFitEpsMm || pairHeight > usableH + BoundaryFitEpsMm)
+                return layout;
+
+            int cols = (int)Math.Floor((usableW - pairWidth + BoundaryFitEpsMm) / stepX) + 1;
+            int rows = (int)Math.Floor((usableH - pairHeight + BoundaryFitEpsMm) / stepY) + 1;
             if (cols <= 0 || rows <= 0)
                 return layout;
 
             var placedObstacle = new Paths64();
+            double usedRightX = 0.0;
+            double usedTopY = 0.0;
+
             for (int c = 0; c < cols; c++)
             {
                 double baseX = c * stepX;
-                if (baseX + pairWidth > usableW + 1e-4) break;
+                if (baseX + pairWidth > usableW + BoundaryFitEpsMm) break;
 
                 for (int r = 0; r < rows; r++)
                 {
                     double baseY = r * stepY;
-                    if (baseY + pairHeight > usableH + 1e-4) break;
+                    if (baseY + pairHeight > usableH + BoundaryFitEpsMm) break;
 
                     layout.Placements.Add(new NestPlacement
                     {
@@ -579,120 +1241,433 @@ namespace NMDRAW.Geometry
                     });
 
                     placedObstacle.AddRange(TranslateMm(pairCollision, baseX, baseY));
+                    if (baseX + pairWidth > usedRightX) usedRightX = baseX + pairWidth;
+                    if (baseY + pairHeight > usedTopY) usedTopY = baseY + pairHeight;
                 }
             }
 
-            // Çiftlerin dışında plaka sağında ve üstünde kalan boş şeritlere sığabilen tekil parçaları ekle!
-            double usedRightX = (cols - 1) * stepX + pairWidth;
-            double usedTopY = (rows - 1) * stepY + pairHeight;
-            FillResidualStrips(layout, placedObstacle, allVariants, usableW, usableH, usedRightX, usedTopY);
+            // Kalan alana tekil 0°/180°/90° parçalar da (tek sayıda satır/sütun sığıyorsa!) otomatik yerleşsin
+            var enrichFill = new List<OrientedVariant> { vA, vB };
+            if (fillVariants != null)
+            {
+                foreach (var fv in fillVariants)
+                {
+                    if (!enrichFill.Contains(fv))
+                        enrichFill.Add(fv);
+                }
+            }
+            if (fillVariants != null && fillVariants.Count > 0)
+                FillResidualStrips(layout, placedObstacle, enrichFill, usableW, usableH, usedRightX, usedTopY);
 
-            layout.CompactnessScore = ComputeCompactness(layout.Placements, allVariants);
+            layout.CompactnessScore = ComputeCompactness(layout.Placements, vA, enrichFill);
             return layout;
+        }
+
+        /// <summary>
+        /// Satır veya sütun bazında tam dönüşümlü (1. satır 0°, 2. satır 180°, 3. satır 0°...) dizilim.
+        /// Çiftli blokların aksine TEK SAYIDA satır/sütun (örn. 3, 5, 7 satır) gereken alanlarda kayıpsız çalışır!
+        /// </summary>
+        private static CandidateLayout EvaluateAlternatingRowsOrCols(
+            OrientedVariant vEven,
+            OrientedVariant vOdd,
+            List<OrientedVariant> fillVariants,
+            double usableW,
+            double usableH,
+            bool alternateRows)
+        {
+            string label = string.Format(
+                CultureInfo.InvariantCulture,
+                alternateRows ? "Satır Dönüşümlü Ters-Düz ({0:0}°/{1:0}°)" : "Sütun Dönüşümlü Ters-Düz ({0:0}°/{1:0}°)",
+                vEven.AngleDegrees,
+                vOdd.AngleDegrees);
+
+            var best = new CandidateLayout
+            {
+                Name = label,
+                PrimaryAnglePriority = GetAnglePriority(vEven.AngleDegrees)
+            };
+
+            if (vEven.TrueWidth > usableW + BoundaryFitEpsMm || vEven.TrueHeight > usableH + BoundaryFitEpsMm)
+                return best;
+
+            if (alternateRows)
+            {
+                double stepX = Math.Max(ComputeSelfPitchX(vEven), ComputeSelfPitchX(vOdd));
+
+                Paths64 evenStrip = BuildPeriodicStripX(vEven.CollisionPaths, stepX);
+                Paths64 oddStrip = BuildPeriodicStripX(vOdd.CollisionPaths, stepX);
+
+                double[] shiftFracs = { 0.0, 0.5, 0.25, 0.75, 1.0 / 3.0, 2.0 / 3.0 };
+                foreach (double frac in shiftFracs)
+                {
+                    double oddShiftX = stepX * frac;
+                    double maxStep = vEven.TrueHeight + vEven.Spacing;
+
+                    double dyEvenToOdd = ClampExactPitch(
+                        FindMinContactDistance(evenStrip, vOdd.CollisionPaths, oddShiftX, 0.0, 0.0, 1.0, maxStep + vEven.HalfGap * 2.0 + 1.0),
+                        maxStep);
+                    double dyOddToEven = ClampExactPitch(
+                        FindMinContactDistance(oddStrip, vEven.CollisionPaths, -oddShiftX, 0.0, 0.0, 1.0, maxStep + vEven.HalfGap * 2.0 + 1.0),
+                        maxStep);
+
+                    dyEvenToOdd = Math.Max(0.05, dyEvenToOdd);
+                    dyOddToEven = Math.Max(0.05, dyOddToEven);
+
+                    var trial = new CandidateLayout { Name = label, PrimaryAnglePriority = best.PrimaryAnglePriority };
+                    var placedObstacle = new Paths64();
+                    double maxRight = 0.0;
+                    double maxTop = 0.0;
+
+                    double y = 0.0;
+                    int row = 0;
+                    while (true)
+                    {
+                        bool isOdd = (row % 2 == 1);
+                        OrientedVariant curV = isOdd ? vOdd : vEven;
+                        if (y + curV.TrueHeight > usableH + BoundaryFitEpsMm)
+                            break;
+
+                        double rowOffX = isOdd ? oddShiftX : 0.0;
+                        int col = 0;
+                        while (true)
+                        {
+                            double x = rowOffX + col * stepX;
+                            if (x + curV.TrueWidth > usableW + BoundaryFitEpsMm)
+                                break;
+
+                            trial.Placements.Add(new NestPlacement
+                            {
+                                AngleDegrees = curV.AngleDegrees,
+                                NormDx = curV.NormDx,
+                                NormDy = curV.NormDy,
+                                LocalX = x,
+                                LocalY = y
+                            });
+
+                            placedObstacle.AddRange(TranslateMm(curV.CollisionPaths, x, y));
+                            if (x + curV.TrueWidth > maxRight) maxRight = x + curV.TrueWidth;
+                            if (y + curV.TrueHeight > maxTop) maxTop = y + curV.TrueHeight;
+                            col++;
+                        }
+
+                        y += isOdd ? dyOddToEven : dyEvenToOdd;
+                        row++;
+                    }
+
+                    if (fillVariants != null && fillVariants.Count > 0)
+                        FillResidualStrips(trial, placedObstacle, fillVariants, usableW, usableH, maxRight, maxTop);
+
+                    trial.CompactnessScore = ComputeCompactness(trial.Placements, vEven, fillVariants);
+                    if (IsBetterCandidate(trial, best))
+                        best = trial;
+                }
+            }
+            else
+            {
+                double stepY = Math.Max(ComputeSelfPitchY(vEven), ComputeSelfPitchY(vOdd));
+
+                Paths64 evenCol = BuildPeriodicStripY(vEven.CollisionPaths, stepY);
+                Paths64 oddCol = BuildPeriodicStripY(vOdd.CollisionPaths, stepY);
+
+                double[] shiftFracs = { 0.0, 0.5, 0.25, 0.75 };
+                foreach (double frac in shiftFracs)
+                {
+                    double oddShiftY = stepY * frac;
+                    double maxStep = vEven.TrueWidth + vEven.Spacing;
+
+                    double dxEvenToOdd = ClampExactPitch(
+                        FindMinContactDistance(evenCol, vOdd.CollisionPaths, 0.0, oddShiftY, 1.0, 0.0, maxStep + vEven.HalfGap * 2.0 + 1.0),
+                        maxStep);
+                    double dxOddToEven = ClampExactPitch(
+                        FindMinContactDistance(oddCol, vEven.CollisionPaths, 0.0, -oddShiftY, 1.0, 0.0, maxStep + vEven.HalfGap * 2.0 + 1.0),
+                        maxStep);
+
+                    dxEvenToOdd = Math.Max(0.05, dxEvenToOdd);
+                    dxOddToEven = Math.Max(0.05, dxOddToEven);
+
+                    var trial = new CandidateLayout { Name = label, PrimaryAnglePriority = best.PrimaryAnglePriority };
+                    var placedObstacle = new Paths64();
+                    double maxRight = 0.0;
+                    double maxTop = 0.0;
+
+                    double x = 0.0;
+                    int col = 0;
+                    while (true)
+                    {
+                        bool isOdd = (col % 2 == 1);
+                        OrientedVariant curV = isOdd ? vOdd : vEven;
+                        if (x + curV.TrueWidth > usableW + BoundaryFitEpsMm)
+                            break;
+
+                        double colOffY = isOdd ? oddShiftY : 0.0;
+                        int row = 0;
+                        while (true)
+                        {
+                            double y = colOffY + row * stepY;
+                            if (y + curV.TrueHeight > usableH + BoundaryFitEpsMm)
+                                break;
+
+                            trial.Placements.Add(new NestPlacement
+                            {
+                                AngleDegrees = curV.AngleDegrees,
+                                NormDx = curV.NormDx,
+                                NormDy = curV.NormDy,
+                                LocalX = x,
+                                LocalY = y
+                            });
+
+                            placedObstacle.AddRange(TranslateMm(curV.CollisionPaths, x, y));
+                            if (x + curV.TrueWidth > maxRight) maxRight = x + curV.TrueWidth;
+                            if (y + curV.TrueHeight > maxTop) maxTop = y + curV.TrueHeight;
+                            row++;
+                        }
+
+                        x += isOdd ? dxOddToEven : dxEvenToOdd;
+                        col++;
+                    }
+
+                    if (fillVariants != null && fillVariants.Count > 0)
+                        FillResidualStrips(trial, placedObstacle, fillVariants, usableW, usableH, maxRight, maxTop);
+
+                    trial.CompactnessScore = ComputeCompactness(trial.Placements, vEven, fillVariants);
+                    if (IsBetterCandidate(trial, best))
+                        best = trial;
+                }
+            }
+
+            return best;
         }
 
         #endregion
 
-        #region 3. Tek Yönlü Sıkı Kafes & Petek (Staggered) Stratejisi + Artık Şerit Doldurma
+        #region 4. Karma 0° + 90° Guillotine Blok Tamamlama Stratejisi (Tam Alan Kullanımı)
 
-        private static CandidateLayout EvaluateSingleLattice(
-            OrientedVariant primary,
-            List<OrientedVariant> allVariants,
+        /// <summary>
+        /// Alanı tüm olası dikey (Sol 0° + Sağ 90°) ve yatay (Alt 0° + Üst 90°) bölme noktalarında test ederek
+        /// dikdörtgenimsi veya uzun parçaların kalan boşluklara 90° döndürülerek maksimum adette sığmasını sağlar.
+        /// </summary>
+        private static CandidateLayout EvaluateMixedZeroNinetyBlocks(
+            OrientedVariant v0,
+            OrientedVariant v90,
+            List<OrientedVariant> fillVariants,
             double usableW,
-            double usableH,
-            bool staggered)
+            double usableH)
         {
-            var layout = new CandidateLayout
+            var best = new CandidateLayout
             {
-                Name = string.Format("Sıkı Dizilim ({0:0}°{1})", primary.AngleDegrees, staggered ? " Kaydırmalı" : "")
+                Name = "Karma Blok (0° + 90° Tam Alan)",
+                PrimaryAnglePriority = 0
             };
 
-            if (primary.TrueWidth > usableW + 1e-5 || primary.TrueHeight > usableH + 1e-5)
-                return layout;
+            double pitch0X = ComputeSelfPitchX(v0);
+            double pitch0Y = ComputeSelfPitchY(v0);
+            double pitch90X = ComputeSelfPitchX(v90);
+            double pitch90Y = ComputeSelfPitchY(v90);
 
-            double stepX = FindMinContactDistance(
-                primary.CollisionPaths,
-                primary.CollisionPaths,
-                0.0,
-                0.0,
-                1.0,
-                0.0,
-                primary.TrueWidth + primary.HalfGap * 4.0);
-            stepX = Math.Max(0.5, stepX);
+            // 1) Dikey Bölme: Sol tarafta k sütun vA, kalan sağ şeritte vB (hem (0°,90°) hem (90°,0°))
+            EvaluateVerticalBlockSplits(v0, pitch0X, pitch0Y, v90, pitch90X, pitch90Y, fillVariants, usableW, usableH, ref best);
+            EvaluateVerticalBlockSplits(v90, pitch90X, pitch90Y, v0, pitch0X, pitch0Y, fillVariants, usableW, usableH, ref best);
 
-            double staggerX = staggered ? (stepX * 0.5) : 0.0;
-            double stepY;
+            // 2) Yatay Bölme: Alt tarafta k satır vA, kalan üst şeritte vB
+            EvaluateHorizontalBlockSplits(v0, pitch0X, pitch0Y, v90, pitch90X, pitch90Y, fillVariants, usableW, usableH, ref best);
+            EvaluateHorizontalBlockSplits(v90, pitch90X, pitch90Y, v0, pitch0X, pitch0Y, fillVariants, usableW, usableH, ref best);
 
-            if (staggered)
-            {
-                // Tek satırdaki iki komşu parçaya karşı üst satırın petek (yarım adım kaydırmalı) yaklaşma mesafesi
-                Paths64 twoRowBase = new Paths64();
-                twoRowBase.AddRange(primary.CollisionPaths);
-                twoRowBase.AddRange(TranslateMm(primary.CollisionPaths, stepX, 0.0));
-                twoRowBase = Clipper.Union(twoRowBase, FillRule.NonZero);
-
-                stepY = FindMinContactDistance(
-                    twoRowBase,
-                    primary.CollisionPaths,
-                    staggerX,
-                    0.0,
-                    0.0,
-                    1.0,
-                    primary.TrueHeight + primary.HalfGap * 4.0);
-            }
-            else
-            {
-                stepY = FindMinContactDistance(
-                    primary.CollisionPaths,
-                    primary.CollisionPaths,
-                    0.0,
-                    0.0,
-                    0.0,
-                    1.0,
-                    primary.TrueHeight + primary.HalfGap * 4.0);
-            }
-            stepY = Math.Max(0.5, stepY);
-
-            var placedObstacle = new Paths64();
-            double maxRight = 0.0;
-            double maxTop = 0.0;
-
-            int row = 0;
-            while (true)
-            {
-                double y = row * stepY;
-                if (y + primary.TrueHeight > usableH + 1e-4)
-                    break;
-
-                double rowOffsetX = (staggered && (row % 2 == 1)) ? staggerX : 0.0;
-                int col = 0;
-                while (true)
-                {
-                    double x = rowOffsetX + col * stepX;
-                    if (x + primary.TrueWidth > usableW + 1e-4)
-                        break;
-
-                    layout.Placements.Add(new NestPlacement
-                    {
-                        AngleDegrees = primary.AngleDegrees,
-                        NormDx = primary.NormDx,
-                        NormDy = primary.NormDy,
-                        LocalX = x,
-                        LocalY = y
-                    });
-
-                    placedObstacle.AddRange(TranslateMm(primary.CollisionPaths, x, y));
-                    if (x + primary.TrueWidth > maxRight) maxRight = x + primary.TrueWidth;
-                    if (y + primary.TrueHeight > maxTop) maxTop = y + primary.TrueHeight;
-                    col++;
-                }
-                row++;
-            }
-
-            FillResidualStrips(layout, placedObstacle, allVariants, usableW, usableH, maxRight, maxTop);
-            layout.CompactnessScore = ComputeCompactness(layout.Placements, allVariants);
-            return layout;
+            return best;
         }
+
+        private static void EvaluateVerticalBlockSplits(
+            OrientedVariant leftV, double leftPitchX, double leftPitchY,
+            OrientedVariant rightV, double rightPitchX, double rightPitchY,
+            List<OrientedVariant> fillVariants,
+            double usableW, double usableH,
+            ref CandidateLayout best)
+        {
+            if (leftV.TrueHeight > usableH + BoundaryFitEpsMm)
+                return;
+
+            int maxLeftCols = leftV.TrueWidth <= usableW + BoundaryFitEpsMm
+                ? (int)Math.Floor((usableW - leftV.TrueWidth + BoundaryFitEpsMm) / leftPitchX) + 1
+                : 0;
+            int leftRows = (int)Math.Floor((usableH - leftV.TrueHeight + BoundaryFitEpsMm) / leftPitchY) + 1;
+            if (maxLeftCols <= 0 || leftRows <= 0)
+                return;
+
+            int stepCol = Math.Max(1, maxLeftCols / 24);
+            for (int cLeft = 1; cLeft <= maxLeftCols; cLeft += stepCol)
+            {
+                double usedLeftW = (cLeft - 1) * leftPitchX + leftV.TrueWidth;
+                double rightStartX = usedLeftW + leftV.Spacing;
+                double remW = usableW - rightStartX;
+
+                int rightCols = (remW + BoundaryFitEpsMm >= rightV.TrueWidth && usableH + BoundaryFitEpsMm >= rightV.TrueHeight)
+                    ? (int)Math.Floor((remW - rightV.TrueWidth + BoundaryFitEpsMm) / rightPitchX) + 1
+                    : 0;
+                int rightRows = rightCols > 0
+                    ? (int)Math.Floor((usableH - rightV.TrueHeight + BoundaryFitEpsMm) / rightPitchY) + 1
+                    : 0;
+
+                if (rightCols <= 0 || rightRows <= 0)
+                    continue;
+
+                var trial = new CandidateLayout
+                {
+                    Name = "Karma Blok (0° + 90° Tam Alan)",
+                    PrimaryAnglePriority = 0
+                };
+
+                var obstacles = new Paths64();
+                double maxR = 0.0;
+                double maxT = 0.0;
+
+                for (int c = 0; c < cLeft; c++)
+                {
+                    double x = c * leftPitchX;
+                    for (int r = 0; r < leftRows; r++)
+                    {
+                        double y = r * leftPitchY;
+                        trial.Placements.Add(new NestPlacement
+                        {
+                            AngleDegrees = leftV.AngleDegrees,
+                            NormDx = leftV.NormDx,
+                            NormDy = leftV.NormDy,
+                            LocalX = x,
+                            LocalY = y
+                        });
+                        if (fillVariants != null && fillVariants.Count > 0)
+                            obstacles.AddRange(TranslateMm(leftV.CollisionPaths, x, y));
+                        if (x + leftV.TrueWidth > maxR) maxR = x + leftV.TrueWidth;
+                        if (y + leftV.TrueHeight > maxT) maxT = y + leftV.TrueHeight;
+                    }
+                }
+
+                for (int c = 0; c < rightCols; c++)
+                {
+                    double x = rightStartX + c * rightPitchX;
+                    for (int r = 0; r < rightRows; r++)
+                    {
+                        double y = r * rightPitchY;
+                        trial.Placements.Add(new NestPlacement
+                        {
+                            AngleDegrees = rightV.AngleDegrees,
+                            NormDx = rightV.NormDx,
+                            NormDy = rightV.NormDy,
+                            LocalX = x,
+                            LocalY = y
+                        });
+                        if (fillVariants != null && fillVariants.Count > 0)
+                            obstacles.AddRange(TranslateMm(rightV.CollisionPaths, x, y));
+                        if (x + rightV.TrueWidth > maxR) maxR = x + rightV.TrueWidth;
+                        if (y + rightV.TrueHeight > maxT) maxT = y + rightV.TrueHeight;
+                    }
+                }
+
+                if (fillVariants != null && fillVariants.Count > 0)
+                    FillResidualStrips(trial, obstacles, fillVariants, usableW, usableH, maxR, maxT);
+
+                trial.CompactnessScore = ComputeCompactness(trial.Placements, leftV, new List<OrientedVariant> { leftV, rightV });
+                if (IsBetterCandidate(trial, best))
+                    best = trial;
+            }
+        }
+
+        private static void EvaluateHorizontalBlockSplits(
+            OrientedVariant botV, double botPitchX, double botPitchY,
+            OrientedVariant topV, double topPitchX, double topPitchY,
+            List<OrientedVariant> fillVariants,
+            double usableW, double usableH,
+            ref CandidateLayout best)
+        {
+            if (botV.TrueWidth > usableW + BoundaryFitEpsMm)
+                return;
+
+            int botCols = (int)Math.Floor((usableW - botV.TrueWidth + BoundaryFitEpsMm) / botPitchX) + 1;
+            int maxBotRows = botV.TrueHeight <= usableH + BoundaryFitEpsMm
+                ? (int)Math.Floor((usableH - botV.TrueHeight + BoundaryFitEpsMm) / botPitchY) + 1
+                : 0;
+            if (botCols <= 0 || maxBotRows <= 0)
+                return;
+
+            int stepRow = Math.Max(1, maxBotRows / 24);
+            for (int rBot = 1; rBot <= maxBotRows; rBot += stepRow)
+            {
+                double usedBotH = (rBot - 1) * botPitchY + botV.TrueHeight;
+                double topStartY = usedBotH + botV.Spacing;
+                double remH = usableH - topStartY;
+
+                int topRows = (remH + BoundaryFitEpsMm >= topV.TrueHeight && usableW + BoundaryFitEpsMm >= topV.TrueWidth)
+                    ? (int)Math.Floor((remH - topV.TrueHeight + BoundaryFitEpsMm) / topPitchY) + 1
+                    : 0;
+                int topCols = topRows > 0
+                    ? (int)Math.Floor((usableW - topV.TrueWidth + BoundaryFitEpsMm) / topPitchX) + 1
+                    : 0;
+
+                if (topCols <= 0 || topRows <= 0)
+                    continue;
+
+                var trial = new CandidateLayout
+                {
+                    Name = "Karma Blok (0° + 90° Tam Alan)",
+                    PrimaryAnglePriority = 0
+                };
+
+                var obstacles = new Paths64();
+                double maxR = 0.0;
+                double maxT = 0.0;
+
+                for (int r = 0; r < rBot; r++)
+                {
+                    double y = r * botPitchY;
+                    for (int c = 0; c < botCols; c++)
+                    {
+                        double x = c * botPitchX;
+                        trial.Placements.Add(new NestPlacement
+                        {
+                            AngleDegrees = botV.AngleDegrees,
+                            NormDx = botV.NormDx,
+                            NormDy = botV.NormDy,
+                            LocalX = x,
+                            LocalY = y
+                        });
+                        if (fillVariants != null && fillVariants.Count > 0)
+                            obstacles.AddRange(TranslateMm(botV.CollisionPaths, x, y));
+                        if (x + botV.TrueWidth > maxR) maxR = x + botV.TrueWidth;
+                        if (y + botV.TrueHeight > maxT) maxT = y + botV.TrueHeight;
+                    }
+                }
+
+                for (int r = 0; r < topRows; r++)
+                {
+                    double y = topStartY + r * topPitchY;
+                    for (int c = 0; c < topCols; c++)
+                    {
+                        double x = c * topPitchX;
+                        trial.Placements.Add(new NestPlacement
+                        {
+                            AngleDegrees = topV.AngleDegrees,
+                            NormDx = topV.NormDx,
+                            NormDy = topV.NormDy,
+                            LocalX = x,
+                            LocalY = y
+                        });
+                        if (fillVariants != null && fillVariants.Count > 0)
+                            obstacles.AddRange(TranslateMm(topV.CollisionPaths, x, y));
+                        if (x + topV.TrueWidth > maxR) maxR = x + topV.TrueWidth;
+                        if (y + topV.TrueHeight > maxT) maxT = y + topV.TrueHeight;
+                    }
+                }
+
+                if (fillVariants != null && fillVariants.Count > 0)
+                    FillResidualStrips(trial, obstacles, fillVariants, usableW, usableH, maxR, maxT);
+
+                trial.CompactnessScore = ComputeCompactness(trial.Placements, botV, new List<OrientedVariant> { botV, topV });
+                if (IsBetterCandidate(trial, best))
+                    best = trial;
+            }
+        }
+
+        #endregion
+
+        #region 5. Artık Boşluk Doldurma & Hizalama (Sol-Alt / Ortala / Eşit Dağıt)
 
         private static void FillResidualStrips(
             CandidateLayout layout,
@@ -706,33 +1681,42 @@ namespace NMDRAW.Geometry
             if (variants == null || variants.Count == 0)
                 return;
 
+            // Eğer zaten tam alan dolmuşsa (sağ ve üstte en dar parçanın yarısı kadar bile boşluk yoksa) erken çık
+            double minVarW = variants.Min(v => v.TrueWidth);
+            double minVarH = variants.Min(v => v.TrueHeight);
+            if (usableW - usedRightX < minVarW * 0.25 && usableH - usedTopY < minVarH * 0.25)
+                return;
+
             Paths64 obstacles = placedObstacles.Count > 0
                 ? Clipper.Union(placedObstacles, FillRule.NonZero)
                 : new Paths64();
 
-            // 1) Sağda kalan dikey şeridi doldur (her satırda bağımsız sola kaydırarak içbükey boşluklara yerleştir)
+            // 1) Sağda kalan dikey şeridi doldur (her satırda bağımsız sola kaydırarak içbükey ceplere oturt)
             foreach (var v in variants.OrderBy(x => x.TrueWidth))
             {
-                if (v.TrueWidth > usableW + 1e-4 || v.TrueHeight > usableH + 1e-4) continue;
+                if (v.TrueWidth > usableW + BoundaryFitEpsMm || v.TrueHeight > usableH + BoundaryFitEpsMm)
+                    continue;
 
-                double stepX = Math.Max(1.0, v.TrueWidth + v.HalfGap * 2.0);
-                double stepY = Math.Max(1.0, v.TrueHeight + v.HalfGap * 2.0);
+                double stepX = ComputeSelfPitchX(v);
+                double stepY = ComputeSelfPitchY(v);
 
-                for (double y = 0.0; y + v.TrueHeight <= usableH + 1e-4; y += stepY)
+                for (double y = 0.0; y + v.TrueHeight <= usableH + BoundaryFitEpsMm; y += stepY)
                 {
-                    double rowStartX = Math.Max(0.0, usedRightX - v.TrueWidth * 0.45);
+                    double clampedY = Math.Min(y, Math.Max(0.0, usableH - v.TrueHeight));
+                    double rowStartX = Math.Max(0.0, usedRightX - v.TrueWidth * 0.5);
                     if (obstacles.Count > 0)
                     {
-                        double slideX = FindSlidePositionFromRight(obstacles, v, usableW, y);
-                        if (slideX + v.TrueWidth <= usableW + 1e-4)
+                        double slideX = FindSlidePositionFromRight(obstacles, v, usableW, clampedY);
+                        if (slideX + v.TrueWidth <= usableW + BoundaryFitEpsMm)
                             rowStartX = slideX;
                         else
                             continue;
                     }
 
-                    for (double x = rowStartX; x + v.TrueWidth <= usableW + 1e-4; x += stepX)
+                    for (double x = rowStartX; x + v.TrueWidth <= usableW + BoundaryFitEpsMm; x += stepX)
                     {
-                        Paths64 cand = TranslateMm(v.CollisionPaths, x, y);
+                        double clampedX = Math.Min(x, Math.Max(0.0, usableW - v.TrueWidth));
+                        Paths64 cand = TranslateMm(v.CollisionPaths, clampedX, clampedY);
                         if (!HasOverlap(obstacles, cand))
                         {
                             layout.Placements.Add(new NestPlacement
@@ -740,8 +1724,8 @@ namespace NMDRAW.Geometry
                                 AngleDegrees = v.AngleDegrees,
                                 NormDx = v.NormDx,
                                 NormDy = v.NormDy,
-                                LocalX = x,
-                                LocalY = y
+                                LocalX = clampedX,
+                                LocalY = clampedY
                             });
                             obstacles.AddRange(cand);
                         }
@@ -749,29 +1733,32 @@ namespace NMDRAW.Geometry
                 }
             }
 
-            // 2) Üstte kalan yatay şeridi doldur (her sütunda bağımsız aşağı kaydırarak içbükey boşluklara yerleştir)
+            // 2) Üstte kalan yatay şeridi doldur (her sütunda bağımsız aşağı kaydırarak içbükey ceplere oturt)
             foreach (var v in variants.OrderBy(x => x.TrueHeight))
             {
-                if (v.TrueWidth > usableW + 1e-4 || v.TrueHeight > usableH + 1e-4) continue;
+                if (v.TrueWidth > usableW + BoundaryFitEpsMm || v.TrueHeight > usableH + BoundaryFitEpsMm)
+                    continue;
 
-                double stepX = Math.Max(1.0, v.TrueWidth + v.HalfGap * 2.0);
-                double stepY = Math.Max(1.0, v.TrueHeight + v.HalfGap * 2.0);
+                double stepX = ComputeSelfPitchX(v);
+                double stepY = ComputeSelfPitchY(v);
 
-                for (double x = 0.0; x + v.TrueWidth <= usableW + 1e-4; x += stepX)
+                for (double x = 0.0; x + v.TrueWidth <= usableW + BoundaryFitEpsMm; x += stepX)
                 {
-                    double colStartY = Math.Max(0.0, usedTopY - v.TrueHeight * 0.45);
+                    double clampedX = Math.Min(x, Math.Max(0.0, usableW - v.TrueWidth));
+                    double colStartY = Math.Max(0.0, usedTopY - v.TrueHeight * 0.5);
                     if (obstacles.Count > 0)
                     {
-                        double slideY = FindSlidePositionFromTop(obstacles, v, x, usableH);
-                        if (slideY + v.TrueHeight <= usableH + 1e-4)
+                        double slideY = FindSlidePositionFromTop(obstacles, v, clampedX, usableH);
+                        if (slideY + v.TrueHeight <= usableH + BoundaryFitEpsMm)
                             colStartY = slideY;
                         else
                             continue;
                     }
 
-                    for (double y = colStartY; y + v.TrueHeight <= usableH + 1e-4; y += stepY)
+                    for (double y = colStartY; y + v.TrueHeight <= usableH + BoundaryFitEpsMm; y += stepY)
                     {
-                        Paths64 cand = TranslateMm(v.CollisionPaths, x, y);
+                        double clampedY = Math.Min(y, Math.Max(0.0, usableH - v.TrueHeight));
+                        Paths64 cand = TranslateMm(v.CollisionPaths, clampedX, clampedY);
                         if (!HasOverlap(obstacles, cand))
                         {
                             layout.Placements.Add(new NestPlacement
@@ -779,8 +1766,8 @@ namespace NMDRAW.Geometry
                                 AngleDegrees = v.AngleDegrees,
                                 NormDx = v.NormDx,
                                 NormDy = v.NormDy,
-                                LocalX = x,
-                                LocalY = y
+                                LocalX = clampedX,
+                                LocalY = clampedY
                             });
                             obstacles.AddRange(cand);
                         }
@@ -791,13 +1778,14 @@ namespace NMDRAW.Geometry
 
         private static double FindSlidePositionFromRight(Paths64 obstacles, OrientedVariant v, double usableW, double y)
         {
-            double hi = usableW - v.TrueWidth;
-            if (hi < 0.0) return usableW + 10.0;
+            double hi = Math.Max(0.0, usableW - v.TrueWidth);
+            if (v.TrueWidth > usableW + BoundaryFitEpsMm)
+                return usableW + 10.0;
             if (HasOverlap(obstacles, TranslateMm(v.CollisionPaths, hi, y)))
                 return usableW + 10.0;
 
             double lo = 0.0;
-            for (int iter = 0; iter < 11; iter++)
+            for (int iter = 0; iter < 16; iter++)
             {
                 double mid = 0.5 * (lo + hi);
                 if (HasOverlap(obstacles, TranslateMm(v.CollisionPaths, mid, y)))
@@ -810,13 +1798,14 @@ namespace NMDRAW.Geometry
 
         private static double FindSlidePositionFromTop(Paths64 obstacles, OrientedVariant v, double x, double usableH)
         {
-            double hi = usableH - v.TrueHeight;
-            if (hi < 0.0) return usableH + 10.0;
+            double hi = Math.Max(0.0, usableH - v.TrueHeight);
+            if (v.TrueHeight > usableH + BoundaryFitEpsMm)
+                return usableH + 10.0;
             if (HasOverlap(obstacles, TranslateMm(v.CollisionPaths, x, hi)))
                 return usableH + 10.0;
 
             double lo = 0.0;
-            for (int iter = 0; iter < 11; iter++)
+            for (int iter = 0; iter < 16; iter++)
             {
                 double mid = 0.5 * (lo + hi);
                 if (HasOverlap(obstacles, TranslateMm(v.CollisionPaths, x, mid)))
@@ -827,14 +1816,265 @@ namespace NMDRAW.Geometry
             return hi;
         }
 
+        private static void ClampAndAlignPlacements(
+            List<NestPlacement> placements,
+            Dictionary<int, OrientedVariant> variantMap,
+            double usableW,
+            double usableH,
+            NestAlignmentMode alignment,
+            out double usedW,
+            out double usedH)
+        {
+            usedW = 0.0;
+            usedH = 0.0;
+            if (placements == null || placements.Count == 0)
+                return;
+
+            // 1) BoundaryFitEpsMm dahilindeki mikro taşmaları (örn. 54.0002 -> 54.0000) tam sınır içine sabitle
+            double minX = double.PositiveInfinity;
+            double minY = double.PositiveInfinity;
+            double maxX = 0.0;
+            double maxY = 0.0;
+
+            for (int i = 0; i < placements.Count; i++)
+            {
+                var p = placements[i];
+                GetVariantDimensions(variantMap, p.AngleDegrees, out double w, out double h);
+
+                if (p.LocalX < 0.0) p.LocalX = 0.0;
+                if (p.LocalY < 0.0) p.LocalY = 0.0;
+                if (p.LocalX + w > usableW && p.LocalX + w <= usableW + BoundaryFitEpsMm * 2.0)
+                    p.LocalX = Math.Max(0.0, usableW - w);
+                if (p.LocalY + h > usableH && p.LocalY + h <= usableH + BoundaryFitEpsMm * 2.0)
+                    p.LocalY = Math.Max(0.0, usableH - h);
+
+                placements[i] = p;
+                if (p.LocalX < minX) minX = p.LocalX;
+                if (p.LocalY < minY) minY = p.LocalY;
+                if (p.LocalX + w > maxX) maxX = p.LocalX + w;
+                if (p.LocalY + h > maxY) maxY = p.LocalY + h;
+            }
+
+            usedW = Math.Max(0.0, maxX - minX);
+            usedH = Math.Max(0.0, maxY - minY);
+
+            if (alignment == NestAlignmentMode.BottomLeft)
+            {
+                if (minX > 1e-6 || minY > 1e-6)
+                {
+                    for (int i = 0; i < placements.Count; i++)
+                    {
+                        var p = placements[i];
+                        p.LocalX -= minX;
+                        p.LocalY -= minY;
+                        placements[i] = p;
+                    }
+                }
+                return;
+            }
+
+            if (alignment == NestAlignmentMode.Center)
+            {
+                double shiftX = Math.Max(0.0, (usableW - usedW) * 0.5) - minX;
+                double shiftY = Math.Max(0.0, (usableH - usedH) * 0.5) - minY;
+                for (int i = 0; i < placements.Count; i++)
+                {
+                    var p = placements[i];
+                    p.LocalX += shiftX;
+                    p.LocalY += shiftY;
+                    placements[i] = p;
+                }
+                return;
+            }
+
+            if (alignment == NestAlignmentMode.DistributeEvenly)
+            {
+                // Çoklu satır/sütun varsa kalan boşluğu aralıklar arasında eşit dağıt; tek satır/sütunsa o eksende ortala!
+                double alphaX = double.PositiveInfinity;
+                double alphaY = double.PositiveInfinity;
+                bool hasMultiX = false;
+                bool hasMultiY = false;
+
+                for (int i = 0; i < placements.Count; i++)
+                {
+                    var p = placements[i];
+                    GetVariantDimensions(variantMap, p.AngleDegrees, out double w, out double h);
+                    double dx = p.LocalX - minX;
+                    double dy = p.LocalY - minY;
+                    if (dx > 1e-3)
+                    {
+                        hasMultiX = true;
+                        double lim = (usableW - w) / dx - 1.0;
+                        if (lim < alphaX) alphaX = lim;
+                    }
+                    if (dy > 1e-3)
+                    {
+                        hasMultiY = true;
+                        double lim = (usableH - h) / dy - 1.0;
+                        if (lim < alphaY) alphaY = lim;
+                    }
+                }
+
+                alphaX = hasMultiX ? Math.Max(0.0, alphaX) : 0.0;
+                alphaY = hasMultiY ? Math.Max(0.0, alphaY) : 0.0;
+                double centerFallbackX = hasMultiX ? 0.0 : Math.Max(0.0, (usableW - usedW) * 0.5);
+                double centerFallbackY = hasMultiY ? 0.0 : Math.Max(0.0, (usableH - usedH) * 0.5);
+
+                var distributed = new List<NestPlacement>(placements.Count);
+                for (int i = 0; i < placements.Count; i++)
+                {
+                    var p = placements[i];
+                    p.LocalX = hasMultiX ? ((p.LocalX - minX) * (1.0 + alphaX)) : (p.LocalX - minX + centerFallbackX);
+                    p.LocalY = hasMultiY ? ((p.LocalY - minY) * (1.0 + alphaY)) : (p.LocalY - minY + centerFallbackY);
+                    distributed.Add(p);
+                }
+
+                // İçbükey kanca/cep kilitli parçalarda açılma çakışma üretmiyorsa uygula; aksi halde güvenli ortalama yap
+                if (!HasAnyInternalCollision(distributed, variantMap))
+                {
+                    placements.Clear();
+                    placements.AddRange(distributed);
+                    if (hasMultiX) usedW = usableW;
+                    if (hasMultiY) usedH = usableH;
+                }
+                else
+                {
+                    double shiftX = Math.Max(0.0, (usableW - usedW) * 0.5) - minX;
+                    double shiftY = Math.Max(0.0, (usableH - usedH) * 0.5) - minY;
+                    for (int i = 0; i < placements.Count; i++)
+                    {
+                        var p = placements[i];
+                        p.LocalX += shiftX;
+                        p.LocalY += shiftY;
+                        placements[i] = p;
+                    }
+                }
+            }
+        }
+
+        private static bool HasAnyInternalCollision(List<NestPlacement> placements, Dictionary<int, OrientedVariant> variantMap)
+        {
+            if (placements.Count <= 1 || placements.Count > 250)
+                return false;
+
+            var polys = new List<(Rect64 Box, Paths64 Shape)>(placements.Count);
+            foreach (var p in placements)
+            {
+                int key = ((int)Math.Round(p.AngleDegrees) % 360 + 360) % 360;
+                if (!variantMap.TryGetValue(key, out OrientedVariant v))
+                    continue;
+                Paths64 tr = TranslateMm(v.CollisionPaths, p.LocalX, p.LocalY);
+                polys.Add((Clipper.GetBounds(tr), tr));
+            }
+
+            for (int i = 0; i < polys.Count; i++)
+            {
+                var a = polys[i];
+                for (int j = i + 1; j < polys.Count; j++)
+                {
+                    var b = polys[j];
+                    if (a.Box.right <= b.Box.left || b.Box.right <= a.Box.left ||
+                        a.Box.bottom <= b.Box.top || b.Box.bottom <= a.Box.top)
+                        continue;
+
+                    if (HasOverlap(a.Shape, b.Shape))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        private static void GetVariantDimensions(Dictionary<int, OrientedVariant> variantMap, double angleDeg, out double w, out double h)
+        {
+            int key = ((int)Math.Round(angleDeg) % 360 + 360) % 360;
+            if (variantMap != null && variantMap.TryGetValue(key, out OrientedVariant v))
+            {
+                w = v.TrueWidth;
+                h = v.TrueHeight;
+                return;
+            }
+            w = 1.0;
+            h = 1.0;
+        }
+
         #endregion
 
-        #region 4. Clipper2 İkili Arama (Binary Search) Temas Çözücüsü ve Örnekleme Yardımcıları
+        #region 6. Yüksek Hassasiyetli İkili Arama (Binary Search) Temas Çözücüsü & Yardımcılar
+
+        private static Paths64 BuildPeriodicStripX(Paths64 shape, double stepX)
+        {
+            var strip = new Paths64();
+            strip.AddRange(TranslateMm(shape, -stepX, 0.0));
+            strip.AddRange(shape);
+            strip.AddRange(TranslateMm(shape, stepX, 0.0));
+            strip.AddRange(TranslateMm(shape, stepX * 2.0, 0.0));
+            return Clipper.Union(strip, FillRule.NonZero);
+        }
+
+        private static Paths64 BuildPeriodicStripY(Paths64 shape, double stepY)
+        {
+            var strip = new Paths64();
+            strip.AddRange(TranslateMm(shape, 0.0, -stepY));
+            strip.AddRange(shape);
+            strip.AddRange(TranslateMm(shape, 0.0, stepY));
+            strip.AddRange(TranslateMm(shape, 0.0, stepY * 2.0));
+            return Clipper.Union(strip, FillRule.NonZero);
+        }
+
+        private static double ComputeSelfPitchX(OrientedVariant v)
+        {
+            double maxAnalytic = v.TrueWidth + v.Spacing;
+            double raw = FindMinContactDistance(
+                v.CollisionPaths,
+                v.CollisionPaths,
+                0.0,
+                0.0,
+                1.0,
+                0.0,
+                maxAnalytic + v.HalfGap * 2.0 + 1.0);
+            return Math.Max(0.05, ClampExactPitch(raw, maxAnalytic));
+        }
+
+        private static double ComputeSelfPitchY(OrientedVariant v)
+        {
+            double maxAnalytic = v.TrueHeight + v.Spacing;
+            double raw = FindMinContactDistance(
+                v.CollisionPaths,
+                v.CollisionPaths,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                maxAnalytic + v.HalfGap * 2.0 + 1.0);
+            return Math.Max(0.05, ClampExactPitch(raw, maxAnalytic));
+        }
 
         /// <summary>
-        /// Sabit A poligonuna göre B poligonunu (baseX + t*dirX, baseY + t*dirY) doğrultusunda kaydırarak
-        /// çakışmanın bittiği en küçük t >= 0 temas mesafesini bulur.
+        /// İki özdeş sınır kutusu (TrueSize + Spacing) mesafede matematiksel olarak kesinlikle çakışmaz.
+        /// İkili arama veya kiriş yuvarlaması bu analitik sınırı mikron düzeyinde aşarsa tam analitik değere kenetler!
         /// </summary>
+        private static double ClampExactPitch(double measuredPitch, double analyticBound)
+        {
+            if (measuredPitch > analyticBound)
+                return analyticBound;
+            if (Math.Abs(measuredPitch - analyticBound) <= 0.0005)
+                return analyticBound;
+            return measuredPitch;
+        }
+
+        private static bool IsBetterCandidate(CandidateLayout candidate, CandidateLayout currentBest)
+        {
+            if (candidate == null || candidate.Placements.Count == 0)
+                return false;
+            if (currentBest == null || currentBest.Placements.Count == 0)
+                return true;
+            if (candidate.Placements.Count != currentBest.Placements.Count)
+                return candidate.Placements.Count > currentBest.Placements.Count;
+            if (Math.Abs(candidate.CompactnessScore - currentBest.CompactnessScore) > 0.5)
+                return candidate.CompactnessScore < currentBest.CompactnessScore;
+            return candidate.PrimaryAnglePriority < currentBest.PrimaryAnglePriority;
+        }
+
         private static double FindMinContactDistance(
             Paths64 fixedA,
             Paths64 movingB,
@@ -844,8 +2084,7 @@ namespace NMDRAW.Geometry
             double dirY,
             double maxDist)
         {
-            // Önce kaba tarama ile dıştan içeri doğru ilk çakışma sınırını yakala (içbükey cep atlamalarını önler!)
-            const int coarseSteps = 16;
+            const int coarseSteps = 24;
             double safeHi = maxDist;
             double collideLo = 0.0;
 
@@ -861,12 +2100,13 @@ namespace NMDRAW.Geometry
                 safeHi = d;
             }
 
-            if (safeHi <= 1e-6)
+            if (safeHi <= 1e-7)
                 return 0.0;
 
             double lo = collideLo;
             double hi = safeHi;
-            for (int iter = 0; iter < 12; iter++)
+            // 20 iterasyon -> < 0.00001 mm (10 nanometre) temas hassasiyeti!
+            for (int iter = 0; iter < 20; iter++)
             {
                 double mid = 0.5 * (lo + hi);
                 Paths64 testB = TranslateMm(movingB, baseX + dirX * mid, baseY + dirY * mid);
@@ -893,7 +2133,8 @@ namespace NMDRAW.Geometry
             if (inter.Count == 0)
                 return false;
 
-            return Math.Abs(Clipper.Area(inter)) > (0.0005 * Scale * Scale);
+            // Yalnızca teğet dokunan kenarları (alan = 0) çakışma sayma; gerçek iç örtüşmeyi yakala
+            return Math.Abs(Clipper.Area(inter)) > (0.0002 * Scale * Scale);
         }
 
         private static Paths64 TranslateMm(Paths64 paths, double dxMm, double dyMm)
@@ -903,14 +2144,16 @@ namespace NMDRAW.Geometry
             return Clipper.TranslatePaths(paths, dx, dy);
         }
 
-        private static double ComputeCompactness(List<NestPlacement> placements, List<OrientedVariant> variants)
+        private static double ComputeCompactness(List<NestPlacement> placements, OrientedVariant fallback, List<OrientedVariant> variants)
         {
-            if (placements.Count == 0) return double.PositiveInfinity;
+            if (placements == null || placements.Count == 0)
+                return double.PositiveInfinity;
+
             double maxX = 0.0;
             double maxY = 0.0;
             foreach (var p in placements)
             {
-                var v = variants.FirstOrDefault(x => Math.Abs(x.AngleDegrees - p.AngleDegrees) < 0.5);
+                OrientedVariant v = variants?.FirstOrDefault(x => Math.Abs(x.AngleDegrees - p.AngleDegrees) < 0.5) ?? fallback;
                 double w = v != null ? v.TrueWidth : 10.0;
                 double h = v != null ? v.TrueHeight : 10.0;
                 if (p.LocalX + w > maxX) maxX = p.LocalX + w;
@@ -939,21 +2182,21 @@ namespace NMDRAW.Geometry
                     double sweepRad = sweepDeg * Math.PI / 180.0;
                     double maxStepRad = radius > chordTolMm
                         ? 2.0 * Math.Acos(Math.Max(-1.0, Math.Min(1.0, 1.0 - chordTolMm / radius)))
-                        : (Math.PI / 6.0);
-                    int steps = Math.Max(4, Math.Min(64, (int)Math.Ceiling(sweepRad / Math.Max(0.05, maxStepRad))));
+                        : (Math.PI / 12.0);
+                    int steps = Math.Max(8, Math.Min(128, (int)Math.Ceiling(sweepRad / Math.Max(0.02, maxStepRad))));
 
                     for (int k = 1; k <= steps; k++)
                     {
                         Point2D pt = (k == steps)
                             ? p2
                             : Point2D.Polar(center, radius, originDeg + dir * sweepDeg * k / steps);
-                        if (pts[pts.Count - 1].DistanceTo(pt) > 1e-4)
+                        if (pts[pts.Count - 1].DistanceTo(pt) > 1e-5)
                             pts.Add(pt);
                     }
                 }
                 else
                 {
-                    if (pts[pts.Count - 1].DistanceTo(p2) > 1e-4)
+                    if (pts[pts.Count - 1].DistanceTo(p2) > 1e-5)
                         pts.Add(p2);
                 }
             }
@@ -963,7 +2206,10 @@ namespace NMDRAW.Geometry
         private static Path64 SampleArcOrCircle(Point2D center, double radius, double startDeg, double endDeg, bool fullCircle)
         {
             double sweep = fullCircle ? 360.0 : GeometryMath.GetSweepDegreesCCW(startDeg, endDeg);
-            int steps = Math.Max(16, Math.Min(96, (int)Math.Ceiling(sweep / 5.0)));
+            // Tam çemberlerde 144 adım (2.5°) ile 0°, 90°, 180°, 270° tepe noktaları %100 tam yakalanır!
+            int steps = fullCircle
+                ? 144
+                : Math.Max(16, Math.Min(144, (int)Math.Ceiling(sweep / 2.5)));
             int count = fullCircle ? steps : (steps + 1);
             var path = new Path64(count);
             for (int i = 0; i < count; i++)

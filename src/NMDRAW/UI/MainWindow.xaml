@@ -520,49 +520,94 @@
             </StackPanel>
         </Border>
 
-        <!-- 2B. MODALSIZ CANLI EN İYİ YERLEŞTİRME (NESTING — KAÇ ADET ÇIKAR?) AYAR ÇUBUĞU -->
+        <!-- 2B. MODALSIZ CANLI GELİŞMİŞ DİZİLİM (NESTING — ÇOKLU YÖNTEM & DETAYLI KENAR BOŞLUKLARI) AYAR ÇUBUĞU -->
         <Border x:Name="NestingContextBar"
                 Grid.Row="1"
                 Visibility="Collapsed"
-                Background="#172420"
+                Background="#14211D"
                 BorderBrush="#22C55E"
                 BorderThickness="0,0,0,1.5"
-                Padding="8,5"
+                Padding="8,4"
                 PreviewKeyDown="NestingContextBar_PreviewKeyDown">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="⊞ EN İYİ DİZİLİM:" Foreground="#4ADE80" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <StackPanel Orientation="Vertical">
+                <!-- 1. SATIR: ALAN EBADI, DİZİLİM YÖNTEMİ, AÇI İZNİ, CANLI ADET VE ONAY -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,3">
+                    <TextBlock Text="⊞ GELİŞMİŞ DİZİLİM:" Foreground="#4ADE80" FontWeight="Bold" FontSize="11.8" VerticalAlignment="Center" Margin="0,0,7,0"/>
 
-                <TextBlock Text="En X:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                <TextBox x:Name="TxtNestWidth" Width="56" Text="1000" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Hedef Alan Eni (mm)" TextChanged="NestingInput_TextChanged"/>
+                    <TextBlock x:Name="LblNestBarW" Text="En X:" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                    <TextBox x:Name="TxtNestWidth" Width="52" Text="1000" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Toplam Dizilim Alanı Eni (aktif çalışma biriminde veya mm/cm sonekiyle)" TextChanged="NestingInput_TextChanged"/>
 
-                <TextBlock Text="Boy Y:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
-                <TextBox x:Name="TxtNestHeight" Width="56" Text="500" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Hedef Alan Boyu (mm)" TextChanged="NestingInput_TextChanged"/>
+                    <TextBlock x:Name="LblNestBarH" Text="Boy Y:" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center" Margin="6,0,3,0"/>
+                    <TextBox x:Name="TxtNestHeight" Width="52" Text="500" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Toplam Dizilim Alanı Boyu (örn. 54 girildiğinde 9 yüksekliğindeki şekilden 0 boşlukla tam 6 satır sığar)" TextChanged="NestingInput_TextChanged"/>
 
-                <TextBlock Text="Boşluk:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
-                <TextBox x:Name="TxtNestSpacing" Width="44" Text="2.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Şekiller Arası Boşluk Payı (mm)" TextChanged="NestingInput_TextChanged"/>
+                    <Button Content="⊕ Alan Seç" Style="{StaticResource CadToolButtonStyle}" Foreground="#FACC15" Padding="6,2" Margin="6,0,0,0" ToolTip="Çizimdeki bir dikdörtgen çerçeveye tıklayın veya iki köşe seçin" Click="BtnNestPickArea_Click"/>
 
-                <TextBlock Text="Kenar:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
-                <TextBox x:Name="TxtNestMargin" Width="44" Text="5.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Dış Kenar Boşluk Payı (mm)" TextChanged="NestingInput_TextChanged"/>
+                    <TextBlock Text="Yöntem:" Foreground="#93C5FD" FontWeight="SemiBold" FontSize="11.2" VerticalAlignment="Center" Margin="8,0,3,0"/>
+                    <ComboBox x:Name="CmbNestMethod" Width="192" Height="24" Focusable="False" VerticalContentAlignment="Center" ToolTip="Dizilim Yöntemi / Deseni Seçimi" SelectionChanged="NestingMethod_SelectionChanged">
+                        <ComboBoxItem Content="Otomatik Maksimum (En Çok)" Tag="AutoMax" IsSelected="True"/>
+                        <ComboBoxItem Content="Düz Izgara (Tam Hizalı)" Tag="GridStraight"/>
+                        <ComboBoxItem Content="Yatay Petek (Tuğla Kaydırmalı)" Tag="StaggeredHorizontal"/>
+                        <ComboBoxItem Content="Dikey Petek (Sütun Kaydırmalı)" Tag="StaggeredVertical"/>
+                        <ComboBoxItem Content="Karşılıklı Çift (0° + 180°)" Tag="InterlockPair0_180"/>
+                        <ComboBoxItem Content="Dik Karşılıklı (90° + 270°)" Tag="InterlockPair90_270"/>
+                        <ComboBoxItem Content="Ters-Düz Satır (0° / 180°)" Tag="AlternatingRowMirror"/>
+                        <ComboBoxItem Content="Karma Blok (0° + 90° Tam Alan)" Tag="MixedBlock0_90"/>
+                        <ComboBoxItem Content="Çok Açılı Hassas (15° Adımlı)" Tag="MultiAngleOptimal"/>
+                    </ComboBox>
 
-                <TextBlock Text="Yön:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="7,0,3,0"/>
-                <ComboBox x:Name="CmbNestRot" Width="156" Height="24" Focusable="False" VerticalContentAlignment="Center" SelectionChanged="NestingRot_SelectionChanged">
-                    <ComboBoxItem Content="Kenetlemeli (0°/90°/180°)" Tag="All" IsSelected="True"/>
-                    <ComboBoxItem Content="Karşılıklı (0°+180°)" Tag="Zero180"/>
-                    <ComboBoxItem Content="Sabit Açı (Yalnız 0°)" Tag="ZeroOnly"/>
-                </ComboBox>
+                    <TextBlock Text="Açı:" Foreground="#9CA3AF" FontSize="11.2" VerticalAlignment="Center" Margin="7,0,3,0"/>
+                    <ComboBox x:Name="CmbNestRot" Width="140" Height="24" Focusable="False" VerticalContentAlignment="Center" ToolTip="İzin Verilen Döndürme Açıları" SelectionChanged="NestingRot_SelectionChanged">
+                        <ComboBoxItem Content="Serbest (0°/90°/180°)" Tag="All" IsSelected="True"/>
+                        <ComboBoxItem Content="Karşılıklı (0°+180°)" Tag="Zero180"/>
+                        <ComboBoxItem Content="Sabit Yön (Yalnız 0°)" Tag="ZeroOnly"/>
+                    </ComboBox>
 
-                <CheckBox x:Name="ChkNestBorder" Content="Çerçeve" IsChecked="True" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="7,0,0,0" Click="NestingBorder_Click"/>
+                    <Border Background="#0E2518" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="3" Padding="7,2" Margin="7,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="LblNestSummary" Text="0 ADET (%0.0)" Foreground="#4ADE80" FontFamily="Consolas" FontWeight="Bold" FontSize="11.8"/>
+                    </Border>
 
-                <Button Content="⊕ Alan Seç" Style="{StaticResource CadToolButtonStyle}" Foreground="#FACC15" Padding="7,2" Margin="7,0,0,0" ToolTip="Çizimdeki bir dikdörtgen çerçeveye tıklayın veya iki köşe seçin" Click="BtnNestPickArea_Click"/>
+                    <Rectangle Width="1" Fill="#2D4A3A" Margin="7,2"/>
 
-                <Border Background="#11291B" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="3" Padding="8,2" Margin="7,0,0,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="LblNestSummary" Text="0 ADET (%0.0)" Foreground="#4ADE80" FontFamily="Consolas" FontWeight="Bold" FontSize="12"/>
-                </Border>
+                    <Button Content="✓ Yerleştir (Enter)" Style="{StaticResource CadToolButtonStyle}" Foreground="#4ADE80" Padding="7,2" Click="BtnNestCommit_Click"/>
+                    <Button Content="✕ İptal (Esc)" Style="{StaticResource CadToolButtonStyle}" Foreground="#F87171" Padding="7,2" Margin="4,0,0,0" Click="BtnNestCancel_Click"/>
+                </StackPanel>
 
-                <Rectangle Width="1" Fill="#2D4A3A" Margin="8,2"/>
+                <!-- 2. SATIR: ARA BOŞLUK, BAĞIMSIZ YAN (SOL/SAĞ) & ALT/ÜST KENAR PAYLARI, TAM ALAN VE HİZALAMA -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="LblNestBarSp" Text="Ara:" Foreground="#FDE047" FontWeight="SemiBold" FontSize="11.2" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                    <TextBox x:Name="TxtNestSpacing" Width="42" Text="2" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Parçalar Arası Boşluk Payı (0 = tam temaslı sıfır boşluk)" TextChanged="NestingInput_TextChanged"/>
 
-                <Button Content="✓ Yerleştir (Enter)" Style="{StaticResource CadToolButtonStyle}" Foreground="#4ADE80" Padding="8,3" Click="BtnNestCommit_Click"/>
-                <Button Content="✕ İptal (Esc)" Style="{StaticResource CadToolButtonStyle}" Foreground="#F87171" Padding="8,3" Margin="4,0,0,0" Click="BtnNestCancel_Click"/>
+                    <Rectangle Width="1" Fill="#2D4A3A" Margin="7,2"/>
+
+                    <TextBlock Text="Kenar Payı → Sol:" Foreground="#38BDF8" FontSize="11.2" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                    <TextBox x:Name="TxtNestMarginLeft" Width="40" Text="5" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Sol Yan Boşluk Payı" TextChanged="NestingInput_TextChanged"/>
+
+                    <TextBlock Text="Sağ:" Foreground="#38BDF8" FontSize="11.2" VerticalAlignment="Center" Margin="5,0,3,0"/>
+                    <TextBox x:Name="TxtNestMarginRight" Width="40" Text="5" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Sağ Yan Boşluk Payı" TextChanged="NestingInput_TextChanged"/>
+
+                    <TextBlock Text="Alt:" Foreground="#93C5FD" FontSize="11.2" VerticalAlignment="Center" Margin="5,0,3,0"/>
+                    <TextBox x:Name="TxtNestMarginBottom" Width="40" Text="5" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Alt Kenar Boşluk Payı (Tam boy kullanımı için 0 yapın)" TextChanged="NestingInput_TextChanged"/>
+
+                    <TextBlock Text="Üst:" Foreground="#93C5FD" FontSize="11.2" VerticalAlignment="Center" Margin="5,0,3,0"/>
+                    <TextBox x:Name="TxtNestMarginTop" Width="40" Text="5" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Üst Kenar Boşluk Payı (Tam boy kullanımı için 0 yapın)" TextChanged="NestingInput_TextChanged"/>
+
+                    <Button Content="Kenar=0" Style="{StaticResource CadToolButtonStyle}" Foreground="#38BDF8" Padding="5,1" Margin="5,0,0,0" ToolTip="Sol, Sağ, Alt ve Üst kenar boşluklarını sıfırlar (tam kullanım alanı açar, ara boşluğu korur)" Click="BtnNestZeroMargins_Click"/>
+                    <Button Content="⚡ Tam Sığdır (0)" Style="{StaticResource CadToolButtonStyle}" Foreground="#FACC15" Padding="6,1" Margin="4,0,0,0" ToolTip="Ara boşluk ve tüm kenar boşluklarını 0 yapar (Örn: 54 boya 6×9 tam sığdırma modu)" Click="BtnNestExactZeroAll_Click"/>
+
+                    <Rectangle Width="1" Fill="#2D4A3A" Margin="6,2"/>
+
+                    <TextBlock Text="Hiza:" Foreground="#9CA3AF" FontSize="11.2" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                    <ComboBox x:Name="CmbNestAlign" Width="108" Height="23" Focusable="False" VerticalContentAlignment="Center" ToolTip="Net Kullanım Alanı İçinde Parça Grubu Hizalaması" SelectionChanged="NestingAlign_SelectionChanged">
+                        <ComboBoxItem Content="Sol-Alt Yasla" Tag="BottomLeft" IsSelected="True"/>
+                        <ComboBoxItem Content="Alana Ortala" Tag="Center"/>
+                        <ComboBoxItem Content="Eşit Dağıt" Tag="DistributeEvenly"/>
+                    </ComboBox>
+
+                    <CheckBox x:Name="ChkNestFillGaps" Content="Kalanı Doldur" IsChecked="True" Foreground="#E5E7EB" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Ana dizilimden artan sağ ve üst boşluklara sığabilen parçaları otomatik ekler" Click="NestingFillGaps_Click"/>
+                    <CheckBox x:Name="ChkNestBorder" Content="Çerçeve" IsChecked="True" Foreground="#E5E7EB" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" ToolTip="Dış dizilim sınırını REFERANS katmanında dikdörtgen olarak çizer" Click="NestingBorder_Click"/>
+
+                    <TextBlock x:Name="LblNestNetInfo" Text="Net: 990×490 mm" Foreground="#A7F3D0" FontFamily="Consolas" FontSize="10.8" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
             </StackPanel>
         </Border>
 

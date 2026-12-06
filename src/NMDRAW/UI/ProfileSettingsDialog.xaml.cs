@@ -63,10 +63,10 @@ namespace NMDRAW.UI
             LblDimTextHeight.Text = "Yazı Boyutu (" + u + "):";
             LblDimArrowSize.Text = "Ok Boyutu (" + u + "):";
             LblFilletRadius.Text = "Fillet Yarıçapı R (" + u + "):";
-            LblNestWidth.Text = "Dizilim Alan Eni X (" + u + "):";
-            LblNestHeight.Text = "Dizilim Alan Boyu Y (" + u + "):";
+            LblNestSize.Text = "Alan En × Boy (" + u + "):";
             LblNestSpacing.Text = "Parça Arası Boşluk (" + u + "):";
-            LblNestMargin.Text = "Kenar Payı (" + u + "):";
+            LblNestSideMargin.Text = "Yan Pay Sol / Sağ (" + u + "):";
+            LblNestVertMargin.Text = "Alt / Üst Pay (" + u + "):";
             LblDefaultTextHeight.Text = "Yazı Yüksekliği (" + u + "):";
             LblDefaultOffset.Text = "Offset Mesafesi (" + u + "):";
             LblDefaultMhaLen.Text = "MHA Köprü Boyu (" + u + "):";
@@ -100,8 +100,14 @@ namespace NMDRAW.UI
             TxtNestWidth.Text = (p.NestSheetWidth * f).ToString("0.###", CultureInfo.InvariantCulture);
             TxtNestHeight.Text = (p.NestSheetHeight * f).ToString("0.###", CultureInfo.InvariantCulture);
             TxtNestSpacing.Text = (p.NestPartSpacing * f).ToString("0.####", CultureInfo.InvariantCulture);
-            TxtNestMargin.Text = (p.NestEdgeMargin * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtNestMarginLeft.Text = (p.NestMarginLeft * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtNestMarginRight.Text = (p.NestMarginRight * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtNestMarginBottom.Text = (p.NestMarginBottom * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtNestMarginTop.Text = (p.NestMarginTop * f).ToString("0.####", CultureInfo.InvariantCulture);
+            CmbNestMethod.SelectedIndex = Math.Max(0, Math.Min(8, p.NestLayoutMethod));
             CmbNestRotation.SelectedIndex = Math.Max(0, Math.Min(2, p.NestRotationMode));
+            CmbNestAlign.SelectedIndex = Math.Max(0, Math.Min(2, p.NestAlignment));
+            ChkNestFillGaps.IsChecked = p.NestFillResidualGaps;
             ChkNestBorder.IsChecked = p.NestCreateBorder;
 
             TxtDefaultTextHeight.Text = (p.TextHeight * f).ToString("0.####", CultureInfo.InvariantCulture);
@@ -137,7 +143,10 @@ namespace NMDRAW.UI
             ConvertTextBoxUnit(TxtNestWidth, oldToMm * newFromMm);
             ConvertTextBoxUnit(TxtNestHeight, oldToMm * newFromMm);
             ConvertTextBoxUnit(TxtNestSpacing, oldToMm * newFromMm);
-            ConvertTextBoxUnit(TxtNestMargin, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestMarginLeft, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestMarginRight, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestMarginBottom, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestMarginTop, oldToMm * newFromMm);
             ConvertTextBoxUnit(TxtDefaultTextHeight, oldToMm * newFromMm);
             ConvertTextBoxUnit(TxtDefaultOffset, oldToMm * newFromMm);
             ConvertTextBoxUnit(TxtDefaultMhaLen, oldToMm * newFromMm);
@@ -201,19 +210,29 @@ namespace NMDRAW.UI
             if (CommandInputParser.TryParseDouble(TxtDefaultFillet.Text, out double fil) && fil >= 0.0 && fil * toMm <= 500000.0)
                 target.FilletRadius = fil * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double nw) && nw * toMm >= 1.0 && nw * toMm <= 5000000.0)
+            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double nw) && nw * toMm >= 0.5 && nw * toMm <= 5000000.0)
                 target.NestSheetWidth = nw * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double nh) && nh * toMm >= 1.0 && nh * toMm <= 5000000.0)
+            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double nh) && nh * toMm >= 0.5 && nh * toMm <= 5000000.0)
                 target.NestSheetHeight = nh * toMm;
 
             if (CommandInputParser.TryParseDouble(TxtNestSpacing.Text, out double ns) && ns >= 0.0 && ns * toMm <= 100000.0)
                 target.NestPartSpacing = ns * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestMargin.Text, out double nm) && nm >= 0.0 && nm * toMm <= 100000.0)
-                target.NestEdgeMargin = nm * toMm;
+            if (CommandInputParser.TryParseDouble(TxtNestMarginLeft.Text, out double nml) && nml >= 0.0 && nml * toMm <= 100000.0)
+                target.NestMarginLeft = nml * toMm;
+            if (CommandInputParser.TryParseDouble(TxtNestMarginRight.Text, out double nmr) && nmr >= 0.0 && nmr * toMm <= 100000.0)
+                target.NestMarginRight = nmr * toMm;
+            if (CommandInputParser.TryParseDouble(TxtNestMarginBottom.Text, out double nmb) && nmb >= 0.0 && nmb * toMm <= 100000.0)
+                target.NestMarginBottom = nmb * toMm;
+            if (CommandInputParser.TryParseDouble(TxtNestMarginTop.Text, out double nmt) && nmt >= 0.0 && nmt * toMm <= 100000.0)
+                target.NestMarginTop = nmt * toMm;
+            target.NestEdgeMargin = target.NestMarginLeft;
 
+            target.NestLayoutMethod = Math.Max(0, Math.Min(8, CmbNestMethod.SelectedIndex));
             target.NestRotationMode = Math.Max(0, Math.Min(2, CmbNestRotation.SelectedIndex));
+            target.NestAlignment = Math.Max(0, Math.Min(2, CmbNestAlign.SelectedIndex));
+            target.NestFillResidualGaps = ChkNestFillGaps.IsChecked == true;
             target.NestCreateBorder = ChkNestBorder.IsChecked == true;
 
             if (CommandInputParser.TryParseDouble(TxtDefaultTextHeight.Text, out double th) && th * toMm >= 0.2 && th * toMm <= 100000.0)

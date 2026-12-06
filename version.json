@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.9",
-    "publishedAt":  "2026-12-06T14:38:35+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.9/NMDRAW-Release.zip",
-    "sha256":  "983165159c505e872719444a119fdae687e8e7a4a9c59b410c4a19129d1388e1",
-    "notes":  "Kullanıcı profillerine tam Çalışma Alanı Birimi (mm / cm) sistemi eklendi: seçilen birime göre tuvaldeki tüm çizim, düzenleme, imleç (F12), durum çubuğu ve sağ panel değerleri doğrudan mm veya cm olarak çalışır; ayrıca Dimension (ölçülendirme) özelliklerine tekli ve toplu seçimde tek tıkla mm / cm gösterim ayarı eklendi."
+    "version":  "1.8.10",
+    "publishedAt":  "2026-12-06T16:20:32+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.10/NMDRAW-Release.zip",
+    "sha256":  "7cf939719555148eec94ad034d703ef536a430ec266197f5fcf75708af5a8357",
+    "notes":  "Gelişmiş Dizilim (NEST): 0.0001 mm tam sınır hassasiyeti (54 boyda 6x9 tam sığdırma), 9 farklı dizilim yöntemi (Düz Izgara, Yatay/Dikey Petek, Karşılıklı Çift, Ters-Düz Satır, Karma 0°+90° Blok, 15° Çok Açılı), bağımsız Sol/Sağ/Alt/Üst kenar boşlukları, Tam Sığdır (0 Pay) ve hizalama seçenekleri eklendi."
 }

@@ -1024,7 +1024,7 @@ namespace NMDRAW.UI
 
         #endregion
 
-        #region Modalsız Canlı En İyi Yerleştirme (Nesting — Kaç Adet Çıkar?) Çubuğu
+        #region Modalsız Canlı Gelişmiş Dizilim (Nesting — Çoklu Yöntem & Detaylı Kenar Payları) Çubuğu
 
         private void AttachInteractiveNestingBar(NestingTool tool)
         {
@@ -1044,23 +1044,56 @@ namespace NMDRAW.UI
             if (_activeNestingTool == null) return;
             _suppressNestingBarEvents = true;
 
+            string u = WorkspaceUnitSystem.UnitSuffix;
+            if (LblNestBarW != null) LblNestBarW.Text = "En X (" + u + "):";
+            if (LblNestBarH != null) LblNestBarH.Text = "Boy Y (" + u + "):";
+            if (LblNestBarSp != null) LblNestBarSp.Text = "Ara (" + u + "):";
+
             if (!TxtNestWidth.IsKeyboardFocused)
                 TxtNestWidth.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.SheetWidth);
             if (!TxtNestHeight.IsKeyboardFocused)
                 TxtNestHeight.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.SheetHeight);
             if (!TxtNestSpacing.IsKeyboardFocused)
                 TxtNestSpacing.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.PartSpacing);
-            if (!TxtNestMargin.IsKeyboardFocused)
-                TxtNestMargin.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.EdgeMargin);
+
+            if (!TxtNestMarginLeft.IsKeyboardFocused)
+                TxtNestMarginLeft.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.MarginLeft);
+            if (!TxtNestMarginRight.IsKeyboardFocused)
+                TxtNestMarginRight.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.MarginRight);
+            if (!TxtNestMarginBottom.IsKeyboardFocused)
+                TxtNestMarginBottom.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.MarginBottom);
+            if (!TxtNestMarginTop.IsKeyboardFocused)
+                TxtNestMarginTop.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.MarginTop);
 
             ChkNestBorder.IsChecked = _activeNestingTool.CreateSheetBorder;
+            if (ChkNestFillGaps != null)
+                ChkNestFillGaps.IsChecked = _activeNestingTool.FillResidualGaps;
+
+            if (CmbNestMethod != null)
+                CmbNestMethod.SelectedIndex = Math.Max(0, Math.Min(8, (int)_activeNestingTool.LayoutMethod));
+
             CmbNestRot.SelectedIndex = _activeNestingTool.RotationMode == NestRotationMode.AllAnglesInterlock ? 0
                 : _activeNestingTool.RotationMode == NestRotationMode.ZeroAnd180Only ? 1
                 : 2;
 
+            if (CmbNestAlign != null)
+                CmbNestAlign.SelectedIndex = Math.Max(0, Math.Min(2, (int)_activeNestingTool.Alignment));
+
             int count = _activeNestingTool.CurrentPreviewResult != null ? _activeNestingTool.CurrentPreviewResult.TotalCount : 0;
-            double util = _activeNestingTool.CurrentPreviewResult != null ? _activeNestingTool.CurrentPreviewResult.UtilizationPercent : 0.0;
-            LblNestSummary.Text = string.Format(CultureInfo.InvariantCulture, "{0} ADET (%{1:F1})", count, util);
+            double netUtil = _activeNestingTool.CurrentPreviewResult != null ? _activeNestingTool.CurrentPreviewResult.NetUsableUtilizationPercent : 0.0;
+            LblNestSummary.Text = string.Format(CultureInfo.InvariantCulture, "{0} ADET (%{1:F1})", count, netUtil);
+
+            if (LblNestNetInfo != null)
+            {
+                LblNestNetInfo.Text = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "Net: {0}×{1} {2} | Şekil: {3}×{4} {2}",
+                    WorkspaceUnitSystem.FormatCompact(_activeNestingTool.UsableWidthMm),
+                    WorkspaceUnitSystem.FormatCompact(_activeNestingTool.UsableHeightMm),
+                    u,
+                    WorkspaceUnitSystem.FormatCompact(_activeNestingTool.SelectedPartWidthMm),
+                    WorkspaceUnitSystem.FormatCompact(_activeNestingTool.SelectedPartHeightMm));
+            }
 
             _suppressNestingBarEvents = false;
         }
@@ -1084,17 +1117,34 @@ namespace NMDRAW.UI
         {
             if (_suppressNestingBarEvents || _activeNestingTool == null) return;
 
-            if (CommandInputParser.TryParseLengthMm(TxtNestWidth.Text, out double w) && w >= 2.0)
+            if (CommandInputParser.TryParseLengthMm(TxtNestWidth.Text, out double w) && w >= 0.5)
                 _activeNestingTool.SheetWidth = Math.Min(500000.0, w);
-            if (CommandInputParser.TryParseLengthMm(TxtNestHeight.Text, out double h) && h >= 2.0)
+            if (CommandInputParser.TryParseLengthMm(TxtNestHeight.Text, out double h) && h >= 0.5)
                 _activeNestingTool.SheetHeight = Math.Min(500000.0, h);
             if (CommandInputParser.TryParseLengthMm(TxtNestSpacing.Text, out double sp) && sp >= 0.0)
                 _activeNestingTool.PartSpacing = Math.Min(50000.0, sp);
-            if (CommandInputParser.TryParseLengthMm(TxtNestMargin.Text, out double mg) && mg >= 0.0)
-                _activeNestingTool.EdgeMargin = Math.Min(50000.0, mg);
+
+            if (TxtNestMarginLeft != null && CommandInputParser.TryParseLengthMm(TxtNestMarginLeft.Text, out double ml) && ml >= 0.0)
+                _activeNestingTool.MarginLeft = Math.Min(50000.0, ml);
+            if (TxtNestMarginRight != null && CommandInputParser.TryParseLengthMm(TxtNestMarginRight.Text, out double mr) && mr >= 0.0)
+                _activeNestingTool.MarginRight = Math.Min(50000.0, mr);
+            if (TxtNestMarginBottom != null && CommandInputParser.TryParseLengthMm(TxtNestMarginBottom.Text, out double mb) && mb >= 0.0)
+                _activeNestingTool.MarginBottom = Math.Min(50000.0, mb);
+            if (TxtNestMarginTop != null && CommandInputParser.TryParseLengthMm(TxtNestMarginTop.Text, out double mt) && mt >= 0.0)
+                _activeNestingTool.MarginTop = Math.Min(50000.0, mt);
 
             _activeNestingTool.RecomputeNestingPreview();
             SaveCurrentStateToActiveProfile();
+        }
+
+        private void NestingMethod_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressNestingBarEvents || _activeNestingTool == null) return;
+            int idx = Math.Max(0, Math.Min(8, CmbNestMethod.SelectedIndex));
+            _activeNestingTool.LayoutMethod = (NestLayoutMethod)idx;
+            _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
         }
 
         private void NestingRot_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1109,11 +1159,48 @@ namespace NMDRAW.UI
             CanvasHost.Focus();
         }
 
+        private void NestingAlign_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressNestingBarEvents || _activeNestingTool == null) return;
+            int idx = Math.Max(0, Math.Min(2, CmbNestAlign.SelectedIndex));
+            _activeNestingTool.Alignment = (NestAlignmentMode)idx;
+            _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
+        }
+
+        private void NestingFillGaps_Click(object sender, RoutedEventArgs e)
+        {
+            if (_suppressNestingBarEvents || _activeNestingTool == null) return;
+            _activeNestingTool.FillResidualGaps = ChkNestFillGaps.IsChecked == true;
+            _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
+        }
+
         private void NestingBorder_Click(object sender, RoutedEventArgs e)
         {
             if (_suppressNestingBarEvents || _activeNestingTool == null) return;
             _activeNestingTool.CreateSheetBorder = ChkNestBorder.IsChecked == true;
             _activeNestingTool.RecomputeNestingPreview();
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
+        }
+
+        private void BtnNestZeroMargins_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeNestingTool == null) return;
+            _activeNestingTool.SetZeroMarginsOnly();
+            SyncNestingBarFromTool();
+            SaveCurrentStateToActiveProfile();
+            CanvasHost.Focus();
+        }
+
+        private void BtnNestExactZeroAll_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeNestingTool == null) return;
+            _activeNestingTool.SetExactFullAreaZeroGap();
+            SyncNestingBarFromTool();
             SaveCurrentStateToActiveProfile();
             CanvasHost.Focus();
         }

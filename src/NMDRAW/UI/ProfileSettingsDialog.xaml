@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="NMDRAW — Kullanıcı Profili, Çalışma Birimi (mm/cm) ve Sabit Ayarlar"
         Icon="/NMDRAW;component/Assets/nmdraw.ico"
-        Width="980"
-        Height="550"
+        Width="990"
+        Height="610"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="#1E1E1E"
@@ -195,73 +195,136 @@
                 <!-- 2. KART: DİZİLİM (NEST) & FILLET VARSAYILANLARI -->
                 <Border Grid.Column="2" Background="#252526" BorderBrush="#3E3E42" BorderThickness="1" CornerRadius="3" Padding="11">
                     <StackPanel>
-                        <TextBlock Text="▦ DİZİLİM (NEST) &amp; FILLET AYARLARI" Foreground="#4ADE80" FontWeight="Bold" FontSize="12" Margin="0,0,0,10"/>
+                        <TextBlock Text="▦ DİZİLİM (NEST) &amp; FILLET AYARLARI" Foreground="#4ADE80" FontWeight="Bold" FontSize="12" Margin="0,0,0,8"/>
 
-                        <Grid Margin="0,3">
+                        <Grid Margin="0,2">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="154"/>
+                                <ColumnDefinition Width="150"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LblFilletRadius" Text="Fillet Yarıçapı R (mm):" Foreground="#FDE047" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBox x:Name="TxtDefaultFillet" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Fillet (F) komutunun varsayılan köşe yuvarlatma yarıçapı (0 = keskin köşe)"/>
+                            <TextBlock x:Name="LblFilletRadius" Text="Fillet Yarıçapı R (mm):" Foreground="#FDE047" FontWeight="SemiBold" FontSize="11.2" VerticalAlignment="Center"/>
+                            <TextBox x:Name="TxtDefaultFillet" Grid.Column="1" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Fillet (F) komutunun varsayılan köşe yuvarlatma yarıçapı (0 = keskin köşe)"/>
                         </Grid>
 
-                        <Border Height="1" Background="#363942" Margin="0,7"/>
+                        <Border Height="1" Background="#363942" Margin="0,5"/>
 
-                        <Grid Margin="0,3">
+                        <Grid Margin="0,2">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="154"/>
+                                <ColumnDefinition Width="150"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LblNestWidth" Text="Dizilim Alan Eni X (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBox x:Name="TxtNestWidth" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
+                            <TextBlock x:Name="LblNestSize" Text="Alan En × Boy (mm):" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="14"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtNestWidth" Grid.Column="0" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Varsayılan Dizilim Alan Eni (X)"/>
+                                <TextBlock Grid.Column="1" Text="×" Foreground="#9CA3AF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBox x:Name="TxtNestHeight" Grid.Column="2" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Varsayılan Dizilim Alan Boyu (Y)"/>
+                            </Grid>
                         </Grid>
 
-                        <Grid Margin="0,3">
+                        <Grid Margin="0,2">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="154"/>
+                                <ColumnDefinition Width="150"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LblNestHeight" Text="Dizilim Alan Boyu Y (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBox x:Name="TxtNestHeight" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
+                            <TextBlock x:Name="LblNestSpacing" Text="Parça Arası Boşluk (mm):" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center"/>
+                            <TextBox x:Name="TxtNestSpacing" Grid.Column="1" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="0 girildiğinde şekiller sıfır boşlukla tam temaslı yerleşir"/>
                         </Grid>
 
-                        <Grid Margin="0,3">
+                        <Grid Margin="0,2">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="154"/>
+                                <ColumnDefinition Width="150"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LblNestSpacing" Text="Parça Arası Boşluk (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBox x:Name="TxtNestSpacing" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
+                            <TextBlock x:Name="LblNestSideMargin" Text="Yan Pay Sol / Sağ (mm):" Foreground="#38BDF8" FontSize="11.2" VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtNestMarginLeft" Grid.Column="0" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Sol Yan Kenar Boşluğu"/>
+                                <TextBox x:Name="TxtNestMarginRight" Grid.Column="2" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Sağ Yan Kenar Boşluğu"/>
+                            </Grid>
                         </Grid>
 
-                        <Grid Margin="0,3">
+                        <Grid Margin="0,2">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="154"/>
+                                <ColumnDefinition Width="150"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LblNestMargin" Text="Kenar Payı (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
-                            <TextBox x:Name="TxtNestMargin" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
+                            <TextBlock x:Name="LblNestVertMargin" Text="Alt / Üst Pay (mm):" Foreground="#93C5FD" FontSize="11.2" VerticalAlignment="Center"/>
+                            <Grid Grid.Column="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="TxtNestMarginBottom" Grid.Column="0" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Alt Kenar Boşluğu (Tam yükseklik için 0)"/>
+                                <TextBox x:Name="TxtNestMarginTop" Grid.Column="2" Height="24" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Üst Kenar Boşluğu (Tam yükseklik için 0)"/>
+                            </Grid>
                         </Grid>
 
-                        <Grid Margin="0,3">
+                        <Grid Margin="0,2">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="154"/>
+                                <ColumnDefinition Width="150"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Döndürme Stratejisi:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
-                            <ComboBox x:Name="CmbNestRotation" Grid.Column="1" Height="25" VerticalContentAlignment="Center">
-                                <ComboBoxItem Content="Tam Kenetleme (0°/90°/180°)"/>
+                            <TextBlock Text="Dizilim Yöntemi:" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CmbNestMethod" Grid.Column="1" Height="24" VerticalContentAlignment="Center">
+                                <ComboBoxItem Content="Otomatik Maksimum"/>
+                                <ComboBoxItem Content="Düz Izgara (Hizalı)"/>
+                                <ComboBoxItem Content="Yatay Petek (Kaydırmalı)"/>
+                                <ComboBoxItem Content="Dikey Petek (Kaydırmalı)"/>
+                                <ComboBoxItem Content="Karşılıklı Çift (0°+180°)"/>
+                                <ComboBoxItem Content="Dik Karşılıklı (90°+270°)"/>
+                                <ComboBoxItem Content="Ters-Düz Satır (0°/180°)"/>
+                                <ComboBoxItem Content="Karma Blok (0°+90°)"/>
+                                <ComboBoxItem Content="Çok Açılı Hassas (15°)"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <Grid Margin="0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Açı İzni:" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CmbNestRotation" Grid.Column="1" Height="24" VerticalContentAlignment="Center">
+                                <ComboBoxItem Content="Serbest (0°/90°/180°)"/>
                                 <ComboBoxItem Content="Yalnız 0° + 180°"/>
                                 <ComboBoxItem Content="Sabit 0° (Döndürmesiz)"/>
                             </ComboBox>
                         </Grid>
 
-                        <CheckBox x:Name="ChkNestBorder"
-                                  Content="Dizilim etrafına dış referans çerçevesi çiz"
-                                  Foreground="#E5E7EB"
-                                  FontSize="11"
-                                  Margin="0,8,0,0"/>
+                        <Grid Margin="0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Alan İçi Hizalama:" Foreground="#E5E7EB" FontSize="11.2" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CmbNestAlign" Grid.Column="1" Height="24" VerticalContentAlignment="Center">
+                                <ComboBoxItem Content="Sol-Alt Yasla"/>
+                                <ComboBoxItem Content="Alana Ortala"/>
+                                <ComboBoxItem Content="Eşit Dağıt"/>
+                            </ComboBox>
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <CheckBox x:Name="ChkNestFillGaps"
+                                      Content="Kalan boşlukları doldur"
+                                      Foreground="#E5E7EB"
+                                      FontSize="10.8"
+                                      Margin="0,0,12,0"/>
+                            <CheckBox x:Name="ChkNestBorder"
+                                      Content="Dış çerçeve çiz"
+                                      Foreground="#E5E7EB"
+                                      FontSize="10.8"/>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
