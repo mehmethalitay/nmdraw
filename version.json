@@ -1,7 +1,7 @@
 {
     "version":  "1.8.7",
-    "publishedAt":  "2026-12-06T03:03:30+03:00",
+    "publishedAt":  "2026-12-06T03:06:06+03:00",
     "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.7/NMDRAW-Release.zip",
-    "sha256":  "5bf3ecf69401e8635d62ca3da451bc8434b35c7b2d15544ec3733f485298c50f",
+    "sha256":  "2118e25d1a7c0777a948067c72298062ef6197bab010a36d0060f830e7713827",
     "notes":  "Tek birleşik Giriş sekmesi (\u003c1250 px), doğrudan En,Boy (virgül ve EnxBoy) ölçülü Rectangle çizimi, tam Pedit/Polyline Fillet desteği, 58 adet kapalı kontur Hazır Şekil Kütüphanesi, profillerde kalıcı Dizilim (NEST) ve Fillet ayarları ve sağ panelde canlı grup seçim ListBox sistemi eklendi."
 }
