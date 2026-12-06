@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using NMDRAW.Core;
 using NMDRAW.Geometry;
 using NMDRAW.Tools.Draw;
 using NMDRAW.Tools.Modify;
@@ -14,6 +15,9 @@ namespace NMDRAW.IO
     public sealed class UserProfile
     {
         public string Name { get; set; } = "Standart (mm)";
+
+        // Çalışma Alanı Birimi ("mm" veya "cm") — ekrandaki tüm veri giriş ve gösterimlerini belirler
+        public string WorkspaceUnit { get; set; } = "mm";
 
         // Dimension (Ölçülendirme) Varsayılan Stili
         public double DimTextHeight { get; set; } = 6.0;
@@ -60,6 +64,7 @@ namespace NMDRAW.IO
             return new UserProfile
             {
                 Name = string.IsNullOrWhiteSpace(overrideName) ? Name : overrideName.Trim(),
+                WorkspaceUnit = string.Equals(WorkspaceUnit, "cm", StringComparison.OrdinalIgnoreCase) ? "cm" : "mm",
                 DimTextHeight = DimTextHeight,
                 DimArrowSize = DimArrowSize,
                 DimPrecision = DimPrecision,
@@ -100,11 +105,13 @@ namespace NMDRAW.IO
             return new UserProfile
             {
                 Name = "Standart (mm)",
+                WorkspaceUnit = "mm",
                 DimTextHeight = 6.0,
                 DimArrowSize = 3.5,
                 DimPrecision = 2,
                 DimLinearScale = 1.0,
-                DimSuffix = string.Empty
+                DimSuffix = string.Empty,
+                ScalePreferCm = false
             };
         }
 
@@ -113,6 +120,7 @@ namespace NMDRAW.IO
             return new UserProfile
             {
                 Name = "Santimetre (cm)",
+                WorkspaceUnit = "cm",
                 DimTextHeight = 14.0,
                 DimArrowSize = 7.0,
                 DimPrecision = 1,
@@ -258,6 +266,9 @@ namespace NMDRAW.IO
         {
             if (p == null) return;
 
+            bool isCm = string.Equals(p.WorkspaceUnit, "cm", StringComparison.OrdinalIgnoreCase);
+            WorkspaceUnitSystem.ActiveUnit = isCm ? Core.WorkspaceUnit.Centimeter : Core.WorkspaceUnit.Millimeter;
+
             DimensionTool.DefaultTextHeight = Math.Max(0.2, p.DimTextHeight);
             DimensionTool.DefaultArrowSize = Math.Max(0.2, p.DimArrowSize);
             DimensionTool.DefaultPrecision = Math.Max(0, Math.Min(4, p.DimPrecision));
@@ -286,6 +297,7 @@ namespace NMDRAW.IO
         {
             if (ActiveProfile == null) return;
 
+            ActiveProfile.WorkspaceUnit = WorkspaceUnitSystem.IsCentimeter ? "cm" : "mm";
             ActiveProfile.DimTextHeight = DimensionTool.DefaultTextHeight;
             ActiveProfile.DimArrowSize = DimensionTool.DefaultArrowSize;
             ActiveProfile.DimPrecision = DimensionTool.DefaultPrecision;
@@ -321,6 +333,7 @@ namespace NMDRAW.IO
                 var p = Profiles[i];
                 sb.AppendLine("    {");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"name\": \"{0}\",\n", EscapeJson(p.Name));
+                sb.AppendFormat(CultureInfo.InvariantCulture, "      \"workspaceUnit\": \"{0}\",\n", string.Equals(p.WorkspaceUnit, "cm", StringComparison.OrdinalIgnoreCase) ? "cm" : "mm");
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"dimTextHeight\": {0},\n", p.DimTextHeight.ToString("G", CultureInfo.InvariantCulture));
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"dimArrowSize\": {0},\n", p.DimArrowSize.ToString("G", CultureInfo.InvariantCulture));
                 sb.AppendFormat(CultureInfo.InvariantCulture, "      \"dimPrecision\": {0},\n", p.DimPrecision);
@@ -395,6 +408,10 @@ namespace NMDRAW.IO
                 p.MhaGap = ExtractJsonDouble(block, "mhaGap", 0.001);
                 p.MhaVertical = ExtractJsonBool(block, "mhaVertical", true);
                 p.ScalePreferCm = ExtractJsonBool(block, "scalePreferCm", false);
+                string parsedWu = ExtractJsonString(block, "workspaceUnit");
+                if (string.IsNullOrWhiteSpace(parsedWu))
+                    parsedWu = (p.ScalePreferCm || Math.Abs(p.DimLinearScale - 0.1) <= 1e-4) ? "cm" : "mm";
+                p.WorkspaceUnit = string.Equals(parsedWu, "cm", StringComparison.OrdinalIgnoreCase) ? "cm" : "mm";
                 p.NestSheetWidth = ExtractJsonDouble(block, "nestSheetWidth", 1000.0);
                 p.NestSheetHeight = ExtractJsonDouble(block, "nestSheetHeight", 500.0);
                 p.NestPartSpacing = ExtractJsonDouble(block, "nestPartSpacing", 2.0);

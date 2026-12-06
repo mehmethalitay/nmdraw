@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -40,7 +41,11 @@ namespace NMDRAW.Tools.Modify
             _ctx.Document.ClearSelection();
             _step = Step.EnterDistance;
             _ctx.LogMessage("Komut: OFFSET");
-            _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "OFFSET — Öteleme mesafesini girin <{0:F2}>:", _lastDistance));
+            _ctx.SetPrompt(string.Format(
+                CultureInfo.InvariantCulture,
+                "OFFSET — Öteleme mesafesini girin ({1}) <{0}>:",
+                WorkspaceUnitSystem.FormatCompact(_lastDistance),
+                WorkspaceUnitSystem.UnitSuffix));
         }
 
         public void OnCancel()
@@ -97,7 +102,7 @@ namespace NMDRAW.Tools.Modify
                 {
                     _ctx.Document.ClearSelection();
                     _ctx.Document.AddEntitiesWithUndo(created, "Ötele (Offset)", applyActiveLayerColor: false);
-                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Nesne {0:F2} mm ötelendi.", _lastDistance));
+                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Nesne {0} ötelendi.", WorkspaceUnitSystem.FormatWithUnit(_lastDistance, 2, 2)));
                 }
                 else
                 {
@@ -109,7 +114,10 @@ namespace NMDRAW.Tools.Modify
                 _sourceEntity = null;
                 _previewEntities = null;
                 _step = Step.SelectEntity;
-                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "OFFSET (Mesafe={0:F2}) — Ötelenecek nesneyi seçin [Çıkış: Enter/Esc]:", _lastDistance));
+                _ctx.SetPrompt(string.Format(
+                    CultureInfo.InvariantCulture,
+                    "OFFSET (Mesafe={0}) — Ötelenecek nesneyi seçin [Çıkış: Enter/Esc]:",
+                    WorkspaceUnitSystem.FormatWithUnit(_lastDistance, 2, 2)));
                 _ctx.RequestRedraw();
             }
         }
@@ -128,7 +136,7 @@ namespace NMDRAW.Tools.Modify
                     return true;
                 }
 
-                if (CommandInputParser.TryParseDouble(trimmed, out double d) && d > 1e-6)
+                if (CommandInputParser.TryParseLengthMm(trimmed, out double d) && d > 1e-6)
                 {
                     _lastDistance = d;
                     AdvanceToSelectEntity();
@@ -147,7 +155,7 @@ namespace NMDRAW.Tools.Modify
             }
 
             // Seçim aşamasında doğrudan yeni mesafe girilmesine de izin ver
-            if (_step == Step.SelectEntity && CommandInputParser.TryParseDouble(trimmed, out double newDist) && newDist > 1e-6)
+            if (_step == Step.SelectEntity && CommandInputParser.TryParseLengthMm(trimmed, out double newDist) && newDist > 1e-6)
             {
                 _lastDistance = newDist;
                 AdvanceToSelectEntity();

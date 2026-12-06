@@ -64,10 +64,11 @@ namespace NMDRAW.Tools.Draw
             _ctx.Document.ClearSelection();
             _ctx.LogMessage(string.Format(
                 CultureInfo.InvariantCulture,
-                "Komut: ŞEKİL ({0} — {1:0.##} × {2:0.##} mm, Açı: {3:0.#}°)",
+                "Komut: ŞEKİL ({0} — {1} × {2} {3}, Açı: {4:0.#}°)",
                 _preset.Name,
-                _widthMm,
-                _heightMm,
+                WorkspaceUnitSystem.FormatCompact(_widthMm),
+                WorkspaceUnitSystem.FormatCompact(_heightMm),
+                WorkspaceUnitSystem.UnitSuffix,
                 _rotationDeg));
             UpdatePrompt();
         }
@@ -82,10 +83,11 @@ namespace NMDRAW.Tools.Draw
             if (_ctx == null || _preset == null) return;
             _ctx.SetPrompt(string.Format(
                 CultureInfo.InvariantCulture,
-                "ŞEKİL [{0}: {1:0.##}×{2:0.##} mm] — Merkez noktasını tıklayın (EnxBoy değiştirmek için 150x100, Açı için A45, Liste için S, Bitir: Sağ Tık/Esc):",
+                "ŞEKİL [{0}: {1}×{2} {3}] — Merkez noktasını tıklayın (EnxBoy değiştirmek için 150x100, Açı için A45, Liste için S, Bitir: Sağ Tık/Esc):",
                 _preset.Name,
-                _widthMm,
-                _heightMm));
+                WorkspaceUnitSystem.FormatCompact(_widthMm),
+                WorkspaceUnitSystem.FormatCompact(_heightMm),
+                WorkspaceUnitSystem.UnitSuffix));
         }
 
         public void OnMouseMove(Point2D snappedOrConstrainedWorld, Point2D rawWorld, SKPoint screenPos, bool hasSnap)
@@ -171,12 +173,13 @@ namespace NMDRAW.Tools.Draw
             _ctx.Document.AddEntitiesWithUndo(placed, "Hazır Şekil: " + _preset.Name, applyActiveLayerColor: true);
             _ctx.LogMessage(string.Format(
                 CultureInfo.InvariantCulture,
-                "{0} yerleştirildi ({1:0.##} × {2:0.##} mm @ X={3:F2}, Y={4:F2}).",
+                "{0} yerleştirildi ({1} × {2} {3} @ X={4}, Y={5}).",
                 _preset.Name,
-                _widthMm,
-                _heightMm,
-                center.X,
-                center.Y));
+                WorkspaceUnitSystem.FormatCompact(_widthMm),
+                WorkspaceUnitSystem.FormatCompact(_heightMm),
+                WorkspaceUnitSystem.UnitSuffix,
+                WorkspaceUnitSystem.FormatFixed(center.X, 2, 2),
+                WorkspaceUnitSystem.FormatFixed(center.Y, 2, 2)));
             _ctx.RequestRedraw();
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -90,9 +91,10 @@ namespace NMDRAW.Tools.Draw
             {
                 _ctx?.SetPrompt(string.Format(
                     CultureInfo.InvariantCulture,
-                    "RECTANG ({0:0.##} × {1:0.##} mm) — Sol-alt yerleşim noktasını tıklayın:",
-                    _fixedWidthMm,
-                    _fixedHeightMm));
+                    "RECTANG ({0} × {1} {2}) — Sol-alt yerleşim noktasını tıklayın:",
+                    WorkspaceUnitSystem.FormatCompact(_fixedWidthMm),
+                    WorkspaceUnitSystem.FormatCompact(_fixedHeightMm),
+                    WorkspaceUnitSystem.UnitSuffix));
             }
             else if (!_firstCorner.HasValue)
             {
@@ -191,10 +193,10 @@ namespace NMDRAW.Tools.Draw
             // Köşe yarıçapı (Fillet) seçeneği: R10 veya F10
             if ((trimmed.StartsWith("R", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("F", StringComparison.OrdinalIgnoreCase)) &&
                 trimmed.Length > 1 &&
-                CommandInputParser.TryParseLengthMm(trimmed.Substring(1), out double rVal, 1.0) && rVal >= 0.0)
+                CommandInputParser.TryParseLengthMm(trimmed.Substring(1), out double rVal) && rVal >= 0.0)
             {
                 _cornerRadiusMm = rVal;
-                _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Dikdörtgen köşe yarıçapı R={0:0.##} mm ayarlandı.", _cornerRadiusMm));
+                _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Dikdörtgen köşe yarıçapı R={0} {1} ayarlandı.", WorkspaceUnitSystem.FormatCompact(_cornerRadiusMm), WorkspaceUnitSystem.UnitSuffix));
                 _ctx.RequestRedraw();
                 return true;
             }
@@ -244,8 +246,8 @@ namespace NMDRAW.Tools.Draw
                 return true;
             }
 
-            // Tek sayı girildiyse kare olarak kabul et (örn. "100" -> 100x100 kare) veya bilgi ver
-            if (CommandInputParser.TryParseLengthMm(trimmed, out double sqSide, 1.0) && sqSide > 1e-4)
+            // Tek sayı girildiyse kare olarak kabul et
+            if (CommandInputParser.TryParseLengthMm(trimmed, out double sqSide) && sqSide > 1e-4)
             {
                 double sx = (_rawCursor.X >= _firstCorner.Value.X - 1e-6) ? 1.0 : -1.0;
                 double sy = (_rawCursor.Y >= _firstCorner.Value.Y - 1e-6) ? 1.0 : -1.0;
@@ -306,7 +308,12 @@ namespace NMDRAW.Tools.Draw
 
             var rectPoly = BuildRectanglePolyline(c1, c2, _cornerRadiusMm);
             _ctx.Document.AddEntityWithUndo(rectPoly, "Dikdörtgen (Rectang)");
-            _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Dikdörtgen oluşturuldu: {0:F2} × {1:F2} mm.", w, h));
+            _ctx.LogMessage(string.Format(
+                CultureInfo.InvariantCulture,
+                "Dikdörtgen oluşturuldu: {0} × {1} {2}.",
+                WorkspaceUnitSystem.FormatFixed(w, 2, 2),
+                WorkspaceUnitSystem.FormatFixed(h, 2, 2),
+                WorkspaceUnitSystem.UnitSuffix));
             OnDetachBar?.Invoke();
             _ctx.ReturnToDefaultTool();
         }
@@ -340,9 +347,10 @@ namespace NMDRAW.Tools.Draw
 
             string badge = string.Format(
                 CultureInfo.InvariantCulture,
-                "{0:F2} × {1:F2} mm",
-                Math.Abs(c2.X - c1.X),
-                Math.Abs(c2.Y - c1.Y));
+                "{0} × {1} {2}",
+                WorkspaceUnitSystem.FormatFixed(Math.Abs(c2.X - c1.X), 2, 2),
+                WorkspaceUnitSystem.FormatFixed(Math.Abs(c2.Y - c1.Y), 2, 2),
+                WorkspaceUnitSystem.UnitSuffix);
             ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, badge, _ctx.IsDynamicInputEnabled && !_useFixedSizeStamp);
         }
     }

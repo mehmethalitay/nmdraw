@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -168,7 +169,12 @@ namespace NMDRAW.Tools.Draw
 
             double len = last.DistanceTo(_previewWorld);
             double ang = last.AngleToDegrees(_previewWorld);
-            string info = string.Format(CultureInfo.InvariantCulture, "L={0:F3}  ∠{1:F1}°", len, ang);
+            string info = string.Format(
+                CultureInfo.InvariantCulture,
+                "L={0} {1}  ∠{2:F1}°",
+                WorkspaceUnitSystem.FormatFixed(len, 3, 2),
+                WorkspaceUnitSystem.UnitSuffix,
+                ang);
             ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, info, _ctx.IsDynamicInputEnabled);
         }
     }

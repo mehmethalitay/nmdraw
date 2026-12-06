@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -192,7 +193,12 @@ namespace NMDRAW.Tools.Draw
                 {
                     SkiaCanvasRenderer.DrawWorldArc(canvas, camera, center, radius, startDeg, endDeg, solidPaint);
                     double sweep = GeometryMath.GetSweepDegreesCCW(startDeg, endDeg);
-                    string info = string.Format(CultureInfo.InvariantCulture, "R={0:F2}  ∠{1:F1}°", radius, sweep);
+                    string info = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "R={0} {1}  ∠{2:F1}°",
+                        WorkspaceUnitSystem.FormatFixed(radius, 2, 2),
+                        WorkspaceUnitSystem.UnitSuffix,
+                        sweep);
                     ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, info);
                 }
             }
@@ -208,7 +214,12 @@ namespace NMDRAW.Tools.Draw
                     canvas.DrawLine(camera.WorldToScreen(center), camera.WorldToScreen(_previewWorld), dashPaint);
 
                     double sweep = GeometryMath.GetSweepDegreesCCW(startDeg, endDeg);
-                    string info = string.Format(CultureInfo.InvariantCulture, "R={0:F2}  ∠{1:F1}°", radius, sweep);
+                    string info = string.Format(
+                        CultureInfo.InvariantCulture,
+                        "R={0} {1}  ∠{2:F1}°",
+                        WorkspaceUnitSystem.FormatFixed(radius, 2, 2),
+                        WorkspaceUnitSystem.UnitSuffix,
+                        sweep);
                     ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, info);
                 }
             }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -78,7 +79,7 @@ namespace NMDRAW.Tools.Modify
             if (_step == Step.PickFirst || _step == Step.PickWholePolyline)
                 UpdateFirstPrompt();
             else if (_step == Step.PickSecond)
-                _ctx?.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0:0.###}) — İkinci çizgi/yay/polyline kenarını seçin:", _lastRadius));
+                _ctx?.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0} {1}) — İkinci çizgi/yay/polyline kenarını seçin:", WorkspaceUnitSystem.FormatCompact(_lastRadius), WorkspaceUnitSystem.UnitSuffix));
             _ctx?.RequestRedraw();
         }
 
@@ -100,15 +101,17 @@ namespace NMDRAW.Tools.Modify
             {
                 _ctx.SetPrompt(string.Format(
                     CultureInfo.InvariantCulture,
-                    "FILLET TÜM POLYLINE (R={0:0.###}) — Tüm köşeleri yuvarlatılacak Polyline konturuna tıklayın:",
-                    _lastRadius));
+                    "FILLET TÜM POLYLINE (R={0} {1}) — Tüm köşeleri yuvarlatılacak Polyline konturuna tıklayın:",
+                    WorkspaceUnitSystem.FormatCompact(_lastRadius),
+                    WorkspaceUnitSystem.UnitSuffix));
             }
             else
             {
                 _ctx.SetPrompt(string.Format(
                     CultureInfo.InvariantCulture,
-                    "FILLET (R={0:0.###}) — İlk çizgi/yay/polyline kenarını seçin [Doğrudan yarıçap girin / P: Tüm Polyline]:",
-                    _lastRadius));
+                    "FILLET (R={0} {1}) — İlk çizgi/yay/polyline kenarını seçin [Doğrudan yarıçap girin / P: Tüm Polyline]:",
+                    WorkspaceUnitSystem.FormatCompact(_lastRadius),
+                    WorkspaceUnitSystem.UnitSuffix));
             }
         }
 
@@ -201,7 +204,7 @@ namespace NMDRAW.Tools.Modify
                 _firstEntity = hit;
                 _firstPickPoint = rawWorld;
                 _step = Step.PickSecond;
-                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0:0.###}) — İkinci çizgi/yay/polyline kenarını seçin (Shift+Tık: Anlık R=0 Köşe Kapat):", _lastRadius));
+                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET (R={0} {1}) — İkinci çizgi/yay/polyline kenarını seçin (Shift+Tık: Anlık R=0 Köşe Kapat):", WorkspaceUnitSystem.FormatCompact(_lastRadius), WorkspaceUnitSystem.UnitSuffix));
                 _ctx.RequestRedraw();
             }
             else if (_step == Step.PickSecond)
@@ -214,7 +217,7 @@ namespace NMDRAW.Tools.Modify
                     _previewRemovedOriginals = null;
                     _ctx.Document.ClearSelection();
                     _ctx.Document.ApplyBatchEditWithUndo(toRemove, toAdd, "Köşe Birleştir / Yuvarlat (Fillet)");
-                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet uygulandı (R={0:0.###} mm) — Yeni köşe için devam edebilir veya Esc ile çıkabilirsiniz.", effectiveR));
+                    _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet uygulandı (R={0} {1}) — Yeni köşe için devam edebilir veya Esc ile çıkabilirsiniz.", WorkspaceUnitSystem.FormatCompact(effectiveR), WorkspaceUnitSystem.UnitSuffix));
 
                     // Ardışık köşeleri tek seferde hızlıca yuvarlatabilmek için araçta kal!
                     _firstEntity = null;
@@ -244,7 +247,7 @@ namespace NMDRAW.Tools.Modify
                     return true;
                 }
 
-                if (CommandInputParser.TryParseLengthMm(trimmed, out double r, 1.0) && r >= 0.0)
+                if (CommandInputParser.TryParseLengthMm(trimmed, out double r) && r >= 0.0)
                 {
                     SetRadiusFromUi(r);
                     _step = Step.PickFirst;
@@ -276,23 +279,23 @@ namespace NMDRAW.Tools.Modify
                 string.Equals(trimmed, "RADIUS", StringComparison.OrdinalIgnoreCase))
             {
                 _step = Step.EnterRadius;
-                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET — Köşe yarıçapını girin <{0:0.###}>:", _lastRadius));
+                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "FILLET — Köşe yarıçapını girin ({1}) <{0}>:", WorkspaceUnitSystem.FormatCompact(_lastRadius), WorkspaceUnitSystem.UnitSuffix));
                 return true;
             }
 
             if (trimmed.StartsWith("R", StringComparison.OrdinalIgnoreCase) &&
                 trimmed.Length > 1 &&
-                CommandInputParser.TryParseLengthMm(trimmed.Substring(1).TrimStart('=', ':'), out double inlineR, 1.0) && inlineR >= 0.0)
+                CommandInputParser.TryParseLengthMm(trimmed.Substring(1).TrimStart('=', ':'), out double inlineR) && inlineR >= 0.0)
             {
                 SetRadiusFromUi(inlineR);
                 return true;
             }
 
-            // Kullanıcı doğrudan "5" veya "0" yazıp Enter'a bastığında anında yarıçap olarak kabul et!
-            if (CommandInputParser.TryParseLengthMm(trimmed, out double directR, 1.0) && directR >= 0.0)
+            // Kullanıcı doğrudan sayı yazıp Enter'a bastığında aktif çalışma biriminde yarıçap olarak kabul et!
+            if (CommandInputParser.TryParseLengthMm(trimmed, out double directR) && directR >= 0.0)
             {
                 SetRadiusFromUi(directR);
-                _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet yarıçapı R={0:0.###} mm olarak ayarlandı.", _lastRadius));
+                _ctx.LogMessage(string.Format(CultureInfo.InvariantCulture, "Fillet yarıçapı R={0} {1} olarak ayarlandı.", WorkspaceUnitSystem.FormatCompact(_lastRadius), WorkspaceUnitSystem.UnitSuffix));
                 return true;
             }
 

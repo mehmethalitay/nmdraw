@@ -15,6 +15,7 @@ namespace NMDRAW.UI
         private readonly UserProfileService _profileService;
         private readonly IReadOnlyList<string> _fontNames;
         private bool _suppressUiEvents;
+        private bool _currentDialogIsCm;
 
         public bool ApplyToExistingDimensions => ChkApplyToExistingDims.IsChecked == true;
 
@@ -27,6 +28,10 @@ namespace NMDRAW.UI
             CmbDefaultFont.ItemsSource = _fontNames;
             RefreshProfileComboAndLoadActive();
         }
+
+        private double DialogToMmFactor => _currentDialogIsCm ? 10.0 : 1.0;
+        private double DialogFromMmFactor => _currentDialogIsCm ? 0.1 : 1.0;
+        private string DialogUnitSuffix => _currentDialogIsCm ? "cm" : "mm";
 
         private void RefreshProfileComboAndLoadActive()
         {
@@ -52,14 +57,35 @@ namespace NMDRAW.UI
             LoadFieldsFromProfile(_profileService.ActiveProfile);
         }
 
+        private void UpdateDialogUnitLabels()
+        {
+            string u = DialogUnitSuffix;
+            LblDimTextHeight.Text = "Yazı Boyutu (" + u + "):";
+            LblDimArrowSize.Text = "Ok Boyutu (" + u + "):";
+            LblFilletRadius.Text = "Fillet Yarıçapı R (" + u + "):";
+            LblNestWidth.Text = "Dizilim Alan Eni X (" + u + "):";
+            LblNestHeight.Text = "Dizilim Alan Boyu Y (" + u + "):";
+            LblNestSpacing.Text = "Parça Arası Boşluk (" + u + "):";
+            LblNestMargin.Text = "Kenar Payı (" + u + "):";
+            LblDefaultTextHeight.Text = "Yazı Yüksekliği (" + u + "):";
+            LblDefaultOffset.Text = "Offset Mesafesi (" + u + "):";
+            LblDefaultMhaLen.Text = "MHA Köprü Boyu (" + u + "):";
+        }
+
         private void LoadFieldsFromProfile(UserProfile p)
         {
             if (p == null) return;
             _suppressUiEvents = true;
 
+            _currentDialogIsCm = string.Equals(p.WorkspaceUnit, "cm", StringComparison.OrdinalIgnoreCase);
+            CmbWorkspaceUnit.SelectedIndex = _currentDialogIsCm ? 1 : 0;
+            UpdateDialogUnitLabels();
+
+            double f = DialogFromMmFactor;
+
             TxtProfileName.Text = p.Name;
-            TxtDimTextHeight.Text = p.DimTextHeight.ToString("0.###", CultureInfo.InvariantCulture);
-            TxtDimArrowSize.Text = p.DimArrowSize.ToString("0.###", CultureInfo.InvariantCulture);
+            TxtDimTextHeight.Text = (p.DimTextHeight * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtDimArrowSize.Text = (p.DimArrowSize * f).ToString("0.####", CultureInfo.InvariantCulture);
             CmbDimPrecision.SelectedIndex = Math.Max(0, Math.Min(3, p.DimPrecision));
 
             TxtDimLinearScale.Text = p.DimLinearScale.ToString("0.####", CultureInfo.InvariantCulture);
@@ -70,28 +96,82 @@ namespace NMDRAW.UI
 
             TxtDimSuffix.Text = p.DimSuffix ?? string.Empty;
 
-            // Fillet & Dizilim (NEST) varsayılanları
-            TxtDefaultFillet.Text = p.FilletRadius.ToString("0.###", CultureInfo.InvariantCulture);
-            TxtNestWidth.Text = p.NestSheetWidth.ToString("0.##", CultureInfo.InvariantCulture);
-            TxtNestHeight.Text = p.NestSheetHeight.ToString("0.##", CultureInfo.InvariantCulture);
-            TxtNestSpacing.Text = p.NestPartSpacing.ToString("0.###", CultureInfo.InvariantCulture);
-            TxtNestMargin.Text = p.NestEdgeMargin.ToString("0.###", CultureInfo.InvariantCulture);
+            TxtDefaultFillet.Text = (p.FilletRadius * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtNestWidth.Text = (p.NestSheetWidth * f).ToString("0.###", CultureInfo.InvariantCulture);
+            TxtNestHeight.Text = (p.NestSheetHeight * f).ToString("0.###", CultureInfo.InvariantCulture);
+            TxtNestSpacing.Text = (p.NestPartSpacing * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtNestMargin.Text = (p.NestEdgeMargin * f).ToString("0.####", CultureInfo.InvariantCulture);
             CmbNestRotation.SelectedIndex = Math.Max(0, Math.Min(2, p.NestRotationMode));
             ChkNestBorder.IsChecked = p.NestCreateBorder;
 
-            // Yazı ve Diğer Araçlar
-            TxtDefaultTextHeight.Text = p.TextHeight.ToString("0.###", CultureInfo.InvariantCulture);
+            TxtDefaultTextHeight.Text = (p.TextHeight * f).ToString("0.####", CultureInfo.InvariantCulture);
             string matchedFont = _fontNames.FirstOrDefault(f => string.Equals(f, p.TextFontFamily, StringComparison.OrdinalIgnoreCase))
                                  ?? _fontNames.FirstOrDefault();
             CmbDefaultFont.SelectedItem = matchedFont;
 
-            TxtDefaultOffset.Text = p.OffsetDistance.ToString("0.###", CultureInfo.InvariantCulture);
-            TxtDefaultMhaLen.Text = p.MhaLength.ToString("0.###", CultureInfo.InvariantCulture);
-            TxtDefaultMhaGap.Text = p.MhaGap.ToString("0.####", CultureInfo.InvariantCulture);
+            TxtDefaultOffset.Text = (p.OffsetDistance * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtDefaultMhaLen.Text = (p.MhaLength * f).ToString("0.####", CultureInfo.InvariantCulture);
+            TxtDefaultMhaGap.Text = p.MhaGap.ToString("0.####", CultureInfo.InvariantCulture); // MHA kanal aralığı daima 0.001 mm standardındadır
             ChkScalePreferCm.IsChecked = p.ScalePreferCm;
 
             _suppressUiEvents = false;
             UpdateLiveSamplePreview();
+        }
+
+        private void CmbWorkspaceUnit_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressUiEvents) return;
+            bool nextIsCm = CmbWorkspaceUnit.SelectedIndex == 1;
+            if (nextIsCm == _currentDialogIsCm) return;
+
+            // Mevcut alanlardaki değerleri önceki birimden mm'ye alıp yeni birime dönüştür
+            double oldToMm = DialogToMmFactor;
+            _currentDialogIsCm = nextIsCm;
+            double newFromMm = DialogFromMmFactor;
+
+            _suppressUiEvents = true;
+            UpdateDialogUnitLabels();
+            ConvertTextBoxUnit(TxtDimTextHeight, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtDimArrowSize, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtDefaultFillet, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestWidth, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestHeight, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestSpacing, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtNestMargin, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtDefaultTextHeight, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtDefaultOffset, oldToMm * newFromMm);
+            ConvertTextBoxUnit(TxtDefaultMhaLen, oldToMm * newFromMm);
+
+            // Dimension gösterimini ve SC/SCX varsayılanını da yeni çalışma birimiyle eşle
+            if (nextIsCm)
+            {
+                CmbDimUnitPreset.SelectedIndex = 1;
+                TxtDimLinearScale.Text = "0.1";
+                if (string.IsNullOrEmpty(TxtDimSuffix.Text) || TxtDimSuffix.Text == " mm")
+                    TxtDimSuffix.Text = " cm";
+                ChkScalePreferCm.IsChecked = true;
+            }
+            else
+            {
+                CmbDimUnitPreset.SelectedIndex = 0;
+                TxtDimLinearScale.Text = "1.0";
+                if (TxtDimSuffix.Text == " cm")
+                    TxtDimSuffix.Text = string.Empty;
+                ChkScalePreferCm.IsChecked = false;
+            }
+            _suppressUiEvents = false;
+
+            UpdateLiveSamplePreview();
+            LblStatusHint.Text = nextIsCm
+                ? "Çalışma alanı birimi 'Santimetre (cm)' seçildi — kaydettiğinizde tüm girişler cm olarak çalışır."
+                : "Çalışma alanı birimi 'Milimetre (mm)' seçildi — kaydettiğinizde tüm girişler mm olarak çalışır.";
+        }
+
+        private static void ConvertTextBoxUnit(TextBox tb, double factor)
+        {
+            if (tb == null) return;
+            if (CommandInputParser.TryParseDouble(tb.Text, out double v))
+                tb.Text = (v * factor).ToString("0.####", CultureInfo.InvariantCulture);
         }
 
         private bool TryReadFieldsIntoProfile(UserProfile target)
@@ -102,11 +182,14 @@ namespace NMDRAW.UI
             if (!string.IsNullOrEmpty(newName))
                 target.Name = newName;
 
-            if (CommandInputParser.TryParseDouble(TxtDimTextHeight.Text, out double dth) && dth >= 0.2 && dth <= 10000.0)
-                target.DimTextHeight = dth;
+            target.WorkspaceUnit = _currentDialogIsCm ? "cm" : "mm";
+            double toMm = DialogToMmFactor;
 
-            if (CommandInputParser.TryParseDouble(TxtDimArrowSize.Text, out double das) && das >= 0.2 && das <= 10000.0)
-                target.DimArrowSize = das;
+            if (CommandInputParser.TryParseDouble(TxtDimTextHeight.Text, out double dth) && dth * toMm >= 0.2 && dth * toMm <= 100000.0)
+                target.DimTextHeight = dth * toMm;
+
+            if (CommandInputParser.TryParseDouble(TxtDimArrowSize.Text, out double das) && das * toMm >= 0.2 && das * toMm <= 100000.0)
+                target.DimArrowSize = das * toMm;
 
             target.DimPrecision = Math.Max(0, Math.Min(3, CmbDimPrecision.SelectedIndex));
 
@@ -115,35 +198,35 @@ namespace NMDRAW.UI
 
             target.DimSuffix = TxtDimSuffix.Text ?? string.Empty;
 
-            if (CommandInputParser.TryParseDouble(TxtDefaultFillet.Text, out double fil) && fil >= 0.0 && fil <= 100000.0)
-                target.FilletRadius = fil;
+            if (CommandInputParser.TryParseDouble(TxtDefaultFillet.Text, out double fil) && fil >= 0.0 && fil * toMm <= 500000.0)
+                target.FilletRadius = fil * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double nw) && nw >= 1.0 && nw <= 500000.0)
-                target.NestSheetWidth = nw;
+            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double nw) && nw * toMm >= 1.0 && nw * toMm <= 5000000.0)
+                target.NestSheetWidth = nw * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double nh) && nh >= 1.0 && nh <= 500000.0)
-                target.NestSheetHeight = nh;
+            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double nh) && nh * toMm >= 1.0 && nh * toMm <= 5000000.0)
+                target.NestSheetHeight = nh * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestSpacing.Text, out double ns) && ns >= 0.0 && ns <= 10000.0)
-                target.NestPartSpacing = ns;
+            if (CommandInputParser.TryParseDouble(TxtNestSpacing.Text, out double ns) && ns >= 0.0 && ns * toMm <= 100000.0)
+                target.NestPartSpacing = ns * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtNestMargin.Text, out double nm) && nm >= 0.0 && nm <= 10000.0)
-                target.NestEdgeMargin = nm;
+            if (CommandInputParser.TryParseDouble(TxtNestMargin.Text, out double nm) && nm >= 0.0 && nm * toMm <= 100000.0)
+                target.NestEdgeMargin = nm * toMm;
 
             target.NestRotationMode = Math.Max(0, Math.Min(2, CmbNestRotation.SelectedIndex));
             target.NestCreateBorder = ChkNestBorder.IsChecked == true;
 
-            if (CommandInputParser.TryParseDouble(TxtDefaultTextHeight.Text, out double th) && th >= 0.2 && th <= 10000.0)
-                target.TextHeight = th;
+            if (CommandInputParser.TryParseDouble(TxtDefaultTextHeight.Text, out double th) && th * toMm >= 0.2 && th * toMm <= 100000.0)
+                target.TextHeight = th * toMm;
 
             if (CmbDefaultFont.SelectedItem is string ff && !string.IsNullOrWhiteSpace(ff))
                 target.TextFontFamily = ff;
 
-            if (CommandInputParser.TryParseDouble(TxtDefaultOffset.Text, out double off) && off > 1e-5 && off <= 100000.0)
-                target.OffsetDistance = off;
+            if (CommandInputParser.TryParseDouble(TxtDefaultOffset.Text, out double off) && off > 1e-5 && off * toMm <= 500000.0)
+                target.OffsetDistance = off * toMm;
 
-            if (CommandInputParser.TryParseDouble(TxtDefaultMhaLen.Text, out double mLen) && mLen >= 0.05 && mLen <= 100000.0)
-                target.MhaLength = mLen;
+            if (CommandInputParser.TryParseDouble(TxtDefaultMhaLen.Text, out double mLen) && mLen * toMm >= 0.05 && mLen * toMm <= 500000.0)
+                target.MhaLength = mLen * toMm;
 
             if (CommandInputParser.TryParseDouble(TxtDefaultMhaGap.Text, out double mGap) && mGap >= 0.0001 && mGap <= 5000.0)
                 target.MhaGap = mGap;
@@ -162,7 +245,9 @@ namespace NMDRAW.UI
 
             double sampleVal = 1400.0 * scale;
             string formatted = sampleVal.ToString("F" + prec.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) + suf;
-            LblDimLiveSample.Text = "Örnek (1400 mm çizgi) → " + formatted;
+            LblDimLiveSample.Text = _currentDialogIsCm
+                ? ("Örnek (140 cm çizgi) → " + formatted)
+                : ("Örnek (1400 mm çizgi) → " + formatted);
         }
 
         private void CmbProfiles_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -183,7 +268,7 @@ namespace NMDRAW.UI
             {
                 _suppressUiEvents = true;
                 TxtDimLinearScale.Text = tag;
-                if (tag == "0.1" && string.IsNullOrEmpty(TxtDimSuffix.Text))
+                if (tag == "0.1" && (string.IsNullOrEmpty(TxtDimSuffix.Text) || TxtDimSuffix.Text == " mm"))
                     TxtDimSuffix.Text = " cm";
                 else if (tag == "1.0" && TxtDimSuffix.Text == " cm")
                     TxtDimSuffix.Text = string.Empty;

@@ -85,6 +85,7 @@ namespace NMDRAW.UI
         private readonly List<CadEntity> _selectionGroupSnapshot = new List<CadEntity>();
         private string _activePropertyTypeFilter = "ALL";
         private ComboBox _propDimPrecisionCombo;
+        private ComboBox _propDimDisplayUnitCombo;
 
         // 0.4 sn Polyline tutamaç hover zamanlayıcısı ve yanıp sönen Skia Dynamic Input caret zamanlayıcısı
         private readonly DispatcherTimer _gripHoverTimer;
@@ -936,10 +937,14 @@ namespace NMDRAW.UI
             ArrayRectFields.Visibility = _activeArrayTool.IsPolar ? Visibility.Collapsed : Visibility.Visible;
             ArrayPolarFields.Visibility = _activeArrayTool.IsPolar ? Visibility.Visible : Visibility.Collapsed;
 
+            string u = WorkspaceUnitSystem.UnitSuffix;
+            if (LblArrRowSp != null) LblArrRowSp.Text = "ΔY (" + u + "):";
+            if (LblArrColSp != null) LblArrColSp.Text = "ΔX (" + u + "):";
+
             TxtArrRows.Text = _activeArrayTool.Rows.ToString(CultureInfo.InvariantCulture);
             TxtArrCols.Text = _activeArrayTool.Columns.ToString(CultureInfo.InvariantCulture);
-            TxtArrRowSp.Text = _activeArrayTool.RowSpacing.ToString("0.##", CultureInfo.InvariantCulture);
-            TxtArrColSp.Text = _activeArrayTool.ColSpacing.ToString("0.##", CultureInfo.InvariantCulture);
+            TxtArrRowSp.Text = WorkspaceUnitSystem.FormatCompact(_activeArrayTool.RowSpacing);
+            TxtArrColSp.Text = WorkspaceUnitSystem.FormatCompact(_activeArrayTool.ColSpacing);
 
             TxtArrPolarCount.Text = _activeArrayTool.PolarCount.ToString(CultureInfo.InvariantCulture);
             TxtArrPolarAngle.Text = _activeArrayTool.PolarTotalAngle.ToString("0.##", CultureInfo.InvariantCulture);
@@ -980,9 +985,9 @@ namespace NMDRAW.UI
                 _activeArrayTool.Rows = Math.Min(60, rows);
             if (int.TryParse(TxtArrCols.Text.Trim(), out int cols) && cols >= 1)
                 _activeArrayTool.Columns = Math.Min(60, cols);
-            if (CommandInputParser.TryParseDouble(TxtArrRowSp.Text, out double rSp))
+            if (CommandInputParser.TryParseLengthMm(TxtArrRowSp.Text, out double rSp))
                 _activeArrayTool.RowSpacing = rSp;
-            if (CommandInputParser.TryParseDouble(TxtArrColSp.Text, out double cSp))
+            if (CommandInputParser.TryParseLengthMm(TxtArrColSp.Text, out double cSp))
                 _activeArrayTool.ColSpacing = cSp;
 
             if (int.TryParse(TxtArrPolarCount.Text.Trim(), out int pCnt) && pCnt >= 2)
@@ -1040,13 +1045,13 @@ namespace NMDRAW.UI
             _suppressNestingBarEvents = true;
 
             if (!TxtNestWidth.IsKeyboardFocused)
-                TxtNestWidth.Text = _activeNestingTool.SheetWidth.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtNestWidth.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.SheetWidth);
             if (!TxtNestHeight.IsKeyboardFocused)
-                TxtNestHeight.Text = _activeNestingTool.SheetHeight.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtNestHeight.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.SheetHeight);
             if (!TxtNestSpacing.IsKeyboardFocused)
-                TxtNestSpacing.Text = _activeNestingTool.PartSpacing.ToString("0.###", CultureInfo.InvariantCulture);
+                TxtNestSpacing.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.PartSpacing);
             if (!TxtNestMargin.IsKeyboardFocused)
-                TxtNestMargin.Text = _activeNestingTool.EdgeMargin.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtNestMargin.Text = WorkspaceUnitSystem.FormatCompact(_activeNestingTool.EdgeMargin);
 
             ChkNestBorder.IsChecked = _activeNestingTool.CreateSheetBorder;
             CmbNestRot.SelectedIndex = _activeNestingTool.RotationMode == NestRotationMode.AllAnglesInterlock ? 0
@@ -1079,14 +1084,14 @@ namespace NMDRAW.UI
         {
             if (_suppressNestingBarEvents || _activeNestingTool == null) return;
 
-            if (CommandInputParser.TryParseDouble(TxtNestWidth.Text, out double w) && w >= 2.0)
-                _activeNestingTool.SheetWidth = Math.Min(100000.0, w);
-            if (CommandInputParser.TryParseDouble(TxtNestHeight.Text, out double h) && h >= 2.0)
-                _activeNestingTool.SheetHeight = Math.Min(100000.0, h);
-            if (CommandInputParser.TryParseDouble(TxtNestSpacing.Text, out double sp) && sp >= 0.0)
-                _activeNestingTool.PartSpacing = Math.Min(5000.0, sp);
-            if (CommandInputParser.TryParseDouble(TxtNestMargin.Text, out double mg) && mg >= 0.0)
-                _activeNestingTool.EdgeMargin = Math.Min(5000.0, mg);
+            if (CommandInputParser.TryParseLengthMm(TxtNestWidth.Text, out double w) && w >= 2.0)
+                _activeNestingTool.SheetWidth = Math.Min(500000.0, w);
+            if (CommandInputParser.TryParseLengthMm(TxtNestHeight.Text, out double h) && h >= 2.0)
+                _activeNestingTool.SheetHeight = Math.Min(500000.0, h);
+            if (CommandInputParser.TryParseLengthMm(TxtNestSpacing.Text, out double sp) && sp >= 0.0)
+                _activeNestingTool.PartSpacing = Math.Min(50000.0, sp);
+            if (CommandInputParser.TryParseLengthMm(TxtNestMargin.Text, out double mg) && mg >= 0.0)
+                _activeNestingTool.EdgeMargin = Math.Min(50000.0, mg);
 
             _activeNestingTool.RecomputeNestingPreview();
             SaveCurrentStateToActiveProfile();
@@ -1290,13 +1295,17 @@ namespace NMDRAW.UI
         {
             if (_activeRectTool == null) return;
             _suppressRectBarEvents = true;
+            string u = WorkspaceUnitSystem.UnitSuffix;
+            if (LblRectW != null) LblRectW.Text = "En X (" + u + "):";
+            if (LblRectH != null) LblRectH.Text = "Boy Y (" + u + "):";
+            if (LblRectR != null) LblRectR.Text = "Köşe R (" + u + "):";
             ChkRectFixedStamp.IsChecked = _activeRectTool.UseFixedSizeStamp;
             if (!TxtRectWidth.IsKeyboardFocused)
-                TxtRectWidth.Text = _activeRectTool.FixedWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtRectWidth.Text = WorkspaceUnitSystem.FormatCompact(_activeRectTool.FixedWidthMm);
             if (!TxtRectHeight.IsKeyboardFocused)
-                TxtRectHeight.Text = _activeRectTool.FixedHeightMm.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtRectHeight.Text = WorkspaceUnitSystem.FormatCompact(_activeRectTool.FixedHeightMm);
             if (!TxtRectRadius.IsKeyboardFocused)
-                TxtRectRadius.Text = _activeRectTool.CornerRadiusMm.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtRectRadius.Text = WorkspaceUnitSystem.FormatCompact(_activeRectTool.CornerRadiusMm);
             _suppressRectBarEvents = false;
         }
 
@@ -1361,8 +1370,10 @@ namespace NMDRAW.UI
         {
             if (_activeFilletTool == null) return;
             _suppressFilletBarEvents = true;
+            if (LblFilletBarR != null)
+                LblFilletBarR.Text = "Yarıçap R (" + WorkspaceUnitSystem.UnitSuffix + "):";
             if (!TxtFilletRadius.IsKeyboardFocused)
-                TxtFilletRadius.Text = FilletTool.DefaultRadius.ToString("0.###", CultureInfo.InvariantCulture);
+                TxtFilletRadius.Text = WorkspaceUnitSystem.FormatCompact(FilletTool.DefaultRadius);
             UpdateFilletPolyAllButtonVisual();
             _suppressFilletBarEvents = false;
         }
@@ -1677,7 +1688,7 @@ namespace NMDRAW.UI
                         OnDetachBar = DetachInteractiveScaleBar,
                         OnStatsUpdated = SyncScaleBarFromTool
                     };
-                    if (_profileService.ActiveProfile != null && _profileService.ActiveProfile.ScalePreferCm)
+                    if (WorkspaceUnitSystem.IsCentimeter || (_profileService.ActiveProfile != null && _profileService.ActiveProfile.ScalePreferCm))
                         scTool.DisplayUnit = ScaleDisplayUnit.Centimeter;
                     ActivateTool(scTool);
                     break;
@@ -1696,7 +1707,7 @@ namespace NMDRAW.UI
                         OnDetachBar = DetachInteractiveScaleBar,
                         OnStatsUpdated = SyncScaleBarFromTool
                     };
-                    if (_profileService.ActiveProfile != null && _profileService.ActiveProfile.ScalePreferCm)
+                    if (WorkspaceUnitSystem.IsCentimeter || (_profileService.ActiveProfile != null && _profileService.ActiveProfile.ScalePreferCm))
                         scxTool.DisplayUnit = ScaleDisplayUnit.Centimeter;
                     if (upper == "SCY")
                         scxTool.AxisMode = ScaleAxisLockMode.SingleAxisY;
@@ -2558,7 +2569,7 @@ namespace NMDRAW.UI
 
         private void ApplyMhaLengthFromText(string raw)
         {
-            if (CommandInputParser.TryParseDouble(raw, out double len) && len >= 0.05 && len <= 100000.0)
+            if (CommandInputParser.TryParseLengthMm(raw, out double len) && len >= 0.05 && len <= 500000.0)
             {
                 MhaTrimmerTool.CurrentLength = len;
                 SaveCurrentStateToActiveProfile();
@@ -2598,7 +2609,9 @@ namespace NMDRAW.UI
         private void SyncMhaRibbonControlsFromTool()
         {
             _suppressMhaEvents = true;
-            string lenStr = MhaTrimmerTool.CurrentLength.ToString("0.###", CultureInfo.InvariantCulture);
+            if (LblMhaBarLen != null)
+                LblMhaBarLen.Text = "Köprü Boyu (" + WorkspaceUnitSystem.UnitSuffix + "):";
+            string lenStr = WorkspaceUnitSystem.FormatCompact(MhaTrimmerTool.CurrentLength);
             string gapStr = MhaTrimmerTool.CurrentGap.ToString("0.####", CultureInfo.InvariantCulture);
             if (TxtMhaLen != null && !TxtMhaLen.IsKeyboardFocused) TxtMhaLen.Text = lenStr;
             if (TxtMhaGap != null && !TxtMhaGap.IsKeyboardFocused) TxtMhaGap.Text = gapStr;
@@ -2703,7 +2716,12 @@ namespace NMDRAW.UI
             if (p == null) return;
 
             UserProfileService.ApplyProfileToStaticTools(p);
+            UpdateWorkspaceUnitBadgeUi();
             SyncMhaRibbonControlsFromTool();
+            if (_activeRectTool != null) SyncRectBarFromTool();
+            if (_activeFilletTool != null) SyncFilletBarFromTool();
+            if (_activeNestingTool != null) SyncNestingBarFromTool();
+            if (_activeArrayTool != null) SyncArrayBarControlsFromTool();
 
             StatusBar.IsGridEnabled = p.GridEnabled;
             StatusBar.IsGridSnapEnabled = p.GridSnapEnabled;
@@ -2720,6 +2738,66 @@ namespace NMDRAW.UI
 
             SetRightPanelCollapsed(p.RightPanelCollapsed);
             SyncModesFromStatusBar();
+            UpdateSelectionStatusSummary();
+            RefreshPropertiesPanel(preserveTypeFilter: true);
+        }
+
+        private void UpdateWorkspaceUnitBadgeUi()
+        {
+            if (BtnWorkspaceUnitBadge == null) return;
+            bool isCm = WorkspaceUnitSystem.IsCentimeter;
+            BtnWorkspaceUnitBadge.Content = isCm ? "Birim: cm" : "Birim: mm";
+            BtnWorkspaceUnitBadge.Foreground = isCm
+                ? new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15))
+                : new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8));
+            BtnWorkspaceUnitBadge.BorderBrush = isCm
+                ? new SolidColorBrush(Color.FromRgb(0xCA, 0x8A, 0x04))
+                : new SolidColorBrush(Color.FromRgb(0x3E, 0x3E, 0x42));
+        }
+
+        private void BtnWorkspaceUnitBadge_Click(object sender, RoutedEventArgs e)
+        {
+            bool switchToCm = !WorkspaceUnitSystem.IsCentimeter;
+            var p = _profileService.ActiveProfile;
+            if (p != null)
+            {
+                p.WorkspaceUnit = switchToCm ? "cm" : "mm";
+                p.ScalePreferCm = switchToCm;
+                if (switchToCm)
+                {
+                    p.DimLinearScale = 0.1;
+                    if (string.IsNullOrEmpty(p.DimSuffix) || p.DimSuffix == " mm")
+                        p.DimSuffix = " cm";
+                }
+                else
+                {
+                    p.DimLinearScale = 1.0;
+                    if (p.DimSuffix == " cm")
+                        p.DimSuffix = string.Empty;
+                }
+                UserProfileService.ApplyProfileToStaticTools(p);
+                _profileService.Save();
+            }
+            else
+            {
+                WorkspaceUnitSystem.ActiveUnit = switchToCm ? WorkspaceUnit.Centimeter : WorkspaceUnit.Millimeter;
+            }
+
+            UpdateWorkspaceUnitBadgeUi();
+            SyncMhaRibbonControlsFromTool();
+            if (_activeRectTool != null) SyncRectBarFromTool();
+            if (_activeFilletTool != null) SyncFilletBarFromTool();
+            if (_activeNestingTool != null) SyncNestingBarFromTool();
+            if (_activeArrayTool != null) SyncArrayBarControlsFromTool();
+            StatusBar.UpdateCoordinates(_lastHudCursorWorld, _camera.ZoomScale, _camera.GetDecadeGridStep());
+            UpdateSelectionStatusSummary();
+            RefreshPropertiesPanel(preserveTypeFilter: true);
+            SkiaCanvas.InvalidateVisual();
+
+            CommandLine.AppendLog(switchToCm
+                ? "Çalışma alanı birimi 'Santimetre (cm)' olarak değiştirildi — Ekranda girdiğiniz tüm değerler cm olarak çalışır."
+                : "Çalışma alanı birimi 'Milimetre (mm)' olarak değiştirildi — Ekranda girdiğiniz tüm değerler mm olarak çalışır.");
+            CanvasHost.Focus();
         }
 
         private void SaveCurrentStateToActiveProfile()
@@ -4071,6 +4149,7 @@ namespace NMDRAW.UI
             _propBoldToggle = null;
             _propItalicToggle = null;
             _propDimPrecisionCombo = null;
+            _propDimDisplayUnitCombo = null;
             _panelBoundEntity = null;
             _liveEditTarget = null;
             BtnApplyNumericProps.Visibility = Visibility.Collapsed;
@@ -4185,6 +4264,8 @@ namespace NMDRAW.UI
 
             GetFriendlyEntityGroupDisplay(uniformType, out _, out string singleNiceLabel);
 
+            string u = WorkspaceUnitSystem.UnitSuffix;
+
             // === TEKLİ SEÇİM (veya Grup ListBox'tan seçilen 1 adetlik grup) ===
             if (targetList.Count == 1)
             {
@@ -4204,50 +4285,50 @@ namespace NMDRAW.UI
                         AddLiveTextContentRow(text);
                         AddBatchOrSingleTextFontRow(new List<CadText> { text });
                         AddBatchOrSingleTextStyleRow(new List<CadText> { text });
-                        AddEditableRow("Height", "Yükseklik (mm)", Fmt3(text.Height));
+                        AddEditableRow("Height", "Yükseklik (" + u + ")", FmtUnit(text.Height, 3, 2));
                         AddEditableRow("LetterSpacing", "Harf Aralığı", Fmt2(text.LetterSpacing));
                         AddEditableRow("Rotation", "Dönüş Açısı (°)", Fmt2(text.Rotation));
-                        AddEditableRow("PosX", "Konum X", Fmt3(text.Position.X));
-                        AddEditableRow("PosY", "Konum Y", Fmt3(text.Position.Y));
+                        AddEditableRow("PosX", "Konum X (" + u + ")", FmtUnit(text.Position.X, 3, 2));
+                        AddEditableRow("PosY", "Konum Y (" + u + ")", FmtUnit(text.Position.Y, 3, 2));
                         BtnApplyNumericProps.Visibility = Visibility.Visible;
                         break;
 
                     case CadLine line:
-                        AddEditableRow("StartX", "Başlangıç X", Fmt3(line.Start.X));
-                        AddEditableRow("StartY", "Başlangıç Y", Fmt3(line.Start.Y));
-                        AddEditableRow("EndX", "Bitiş X", Fmt3(line.End.X));
-                        AddEditableRow("EndY", "Bitiş Y", Fmt3(line.End.Y));
-                        AddEditableRow("Length", "Uzunluk (mm)", Fmt3(line.Length));
+                        AddEditableRow("StartX", "Başlangıç X (" + u + ")", FmtUnit(line.Start.X, 3, 2));
+                        AddEditableRow("StartY", "Başlangıç Y (" + u + ")", FmtUnit(line.Start.Y, 3, 2));
+                        AddEditableRow("EndX", "Bitiş X (" + u + ")", FmtUnit(line.End.X, 3, 2));
+                        AddEditableRow("EndY", "Bitiş Y (" + u + ")", FmtUnit(line.End.Y, 3, 2));
+                        AddEditableRow("Length", "Uzunluk (" + u + ")", FmtUnit(line.Length, 3, 2));
                         AddEditableRow("Angle", "Açı (°)", Fmt2(line.AngleDegrees));
                         BtnApplyNumericProps.Visibility = Visibility.Visible;
                         break;
 
                     case CadCircle circle:
-                        AddEditableRow("CenterX", "Merkez X", Fmt3(circle.Center.X));
-                        AddEditableRow("CenterY", "Merkez Y", Fmt3(circle.Center.Y));
-                        AddEditableRow("Radius", "Yarıçap (R)", Fmt3(circle.Radius));
-                        AddEditableRow("Diameter", "Çap (D)", Fmt3(circle.Diameter));
-                        AddReadOnlyRow("Circumference", "Çevre", Fmt3(circle.Circumference) + " mm");
+                        AddEditableRow("CenterX", "Merkez X (" + u + ")", FmtUnit(circle.Center.X, 3, 2));
+                        AddEditableRow("CenterY", "Merkez Y (" + u + ")", FmtUnit(circle.Center.Y, 3, 2));
+                        AddEditableRow("Radius", "Yarıçap R (" + u + ")", FmtUnit(circle.Radius, 3, 2));
+                        AddEditableRow("Diameter", "Çap D (" + u + ")", FmtUnit(circle.Diameter, 3, 2));
+                        AddReadOnlyRow("Circumference", "Çevre", FmtUnitWithSuffix(circle.Circumference, 3, 2));
                         BtnApplyNumericProps.Visibility = Visibility.Visible;
                         break;
 
                     case CadArc arc:
-                        AddEditableRow("CenterX", "Merkez X", Fmt3(arc.Center.X));
-                        AddEditableRow("CenterY", "Merkez Y", Fmt3(arc.Center.Y));
-                        AddEditableRow("Radius", "Yarıçap (R)", Fmt3(arc.Radius));
+                        AddEditableRow("CenterX", "Merkez X (" + u + ")", FmtUnit(arc.Center.X, 3, 2));
+                        AddEditableRow("CenterY", "Merkez Y (" + u + ")", FmtUnit(arc.Center.Y, 3, 2));
+                        AddEditableRow("Radius", "Yarıçap R (" + u + ")", FmtUnit(arc.Radius, 3, 2));
                         AddEditableRow("StartAngle", "Başlangıç ∠", Fmt2(arc.StartAngle));
                         AddEditableRow("EndAngle", "Bitiş ∠", Fmt2(arc.EndAngle));
-                        AddReadOnlyRow("ArcLength", "Yay Boyu", Fmt3(arc.ArcLength) + " mm");
+                        AddReadOnlyRow("ArcLength", "Yay Boyu", FmtUnitWithSuffix(arc.ArcLength, 3, 2));
                         BtnApplyNumericProps.Visibility = Visibility.Visible;
                         break;
 
                     case CadPolyline poly:
                         AddReadOnlyRow("VertexCount", "Köşe Sayısı", poly.Vertices.Count.ToString(CultureInfo.InvariantCulture));
-                        AddReadOnlyRow("TotalLength", "Toplam Uzunluk", Fmt3(poly.TotalLength) + " mm");
+                        AddReadOnlyRow("TotalLength", "Toplam Uzunluk", FmtUnitWithSuffix(poly.TotalLength, 3, 2));
                         if (poly.Vertices.Count > 0)
                         {
-                            AddEditableRow("Vertex0X", "1. Köşe X", Fmt3(poly.Vertices[0].Position.X));
-                            AddEditableRow("Vertex0Y", "1. Köşe Y", Fmt3(poly.Vertices[0].Position.Y));
+                            AddEditableRow("Vertex0X", "1. Köşe X (" + u + ")", FmtUnit(poly.Vertices[0].Position.X, 3, 2));
+                            AddEditableRow("Vertex0Y", "1. Köşe Y (" + u + ")", FmtUnit(poly.Vertices[0].Position.Y, 3, 2));
                             BtnApplyNumericProps.Visibility = Visibility.Visible;
                         }
                         PropPolylineClosedCheck.IsChecked = poly.IsClosed;
@@ -4256,12 +4337,12 @@ namespace NMDRAW.UI
 
                     case CadRasterImage img:
                         AddReadOnlyRow("ImgPx", "Piksel Boyut", string.Format(CultureInfo.InvariantCulture, "{0} × {1} px", img.Resource?.PixelWidth ?? 0, img.Resource?.PixelHeight ?? 0));
-                        AddEditableRow("ImgWidth", "Genişlik (mm)", Fmt3(img.WidthMm));
-                        AddEditableRow("ImgHeight", "Yükseklik (mm)", Fmt3(img.HeightMm));
+                        AddEditableRow("ImgWidth", "Genişlik (" + u + ")", FmtUnit(img.WidthMm, 3, 2));
+                        AddEditableRow("ImgHeight", "Yükseklik (" + u + ")", FmtUnit(img.HeightMm, 3, 2));
                         AddEditableRow("ImgOpacity", "Saydamlık (%)", Math.Round(img.Opacity * 100.0).ToString(CultureInfo.InvariantCulture));
                         AddEditableRow("ImgRotation", "Dönüş Açısı (°)", Fmt2(img.RotationDegrees));
-                        AddEditableRow("ImgPosX", "Konum X", Fmt3(img.Position.X));
-                        AddEditableRow("ImgPosY", "Konum Y", Fmt3(img.Position.Y));
+                        AddEditableRow("ImgPosX", "Konum X (" + u + ")", FmtUnit(img.Position.X, 3, 2));
+                        AddEditableRow("ImgPosY", "Konum Y (" + u + ")", FmtUnit(img.Position.Y, 3, 2));
                         var convertBtn = new Button
                         {
                             Content = "⚡ Vektöre / DXF Çizgiye Dönüştür",
@@ -4277,12 +4358,13 @@ namespace NMDRAW.UI
                         break;
 
                     case CadDimension dim:
-                        AddReadOnlyRow("MeasuredLen", "Gerçek Ölçü", Fmt3(dim.MeasuredLength) + " mm");
+                        AddReadOnlyRow("MeasuredLen", "Gerçek Ölçü", FmtUnitWithSuffix(dim.MeasuredLength, 3, 2));
                         AddReadOnlyRow("ShownText", "Görünüm", dim.FormatDisplayText());
                         AddReadOnlyRow("Alignment", "Hizalama", dim.IsVertical ? "Dikey (90°)" : "Yatay (0°)");
+                        AddDimensionDisplayUnitRow(new List<CadDimension> { dim });
                         AddDimensionPrecisionRow(new List<CadDimension> { dim });
-                        AddEditableRow("DimTextHeight", "Yazı Boyutu", Fmt2(dim.TextHeight));
-                        AddEditableRow("DimArrowSize", "Ok Boyutu", Fmt2(dim.ArrowSize));
+                        AddEditableRow("DimTextHeight", "Yazı Boyu (" + u + ")", FmtUnit(dim.TextHeight, 2, 2));
+                        AddEditableRow("DimArrowSize", "Ok Boyu (" + u + ")", FmtUnit(dim.ArrowSize, 2, 2));
                         AddEditableRow("DimLinearScale", "Birim Çarpanı", dim.LinearScale.ToString("0.####", CultureInfo.InvariantCulture));
                         AddEditableTextRow("DimSuffix", "Birim Soneki", dim.Suffix ?? string.Empty, "Örn: boş veya ' mm' / ' cm'");
                         AddEditableTextRow("DimTextOverride", "Özel Metin", dim.TextOverride ?? string.Empty, "Boş bırakılırsa otomatik hesaplanan ölçü yazar");
@@ -4305,9 +4387,10 @@ namespace NMDRAW.UI
                 case CadDimension _:
                 {
                     var dims = targetList.OfType<CadDimension>().ToList();
+                    AddDimensionDisplayUnitRow(dims);
                     AddDimensionPrecisionRow(dims);
-                    AddEditableRow("DimTextHeight", "Yazı Boyutu", SharedDoubleText(dims, d => d.TextHeight, "F2"));
-                    AddEditableRow("DimArrowSize", "Ok Boyutu", SharedDoubleText(dims, d => d.ArrowSize, "F2"));
+                    AddEditableRow("DimTextHeight", "Yazı Boyu (" + u + ")", SharedUnitText(dims, d => d.TextHeight, 2, 2));
+                    AddEditableRow("DimArrowSize", "Ok Boyu (" + u + ")", SharedUnitText(dims, d => d.ArrowSize, 2, 2));
                     AddEditableRow("DimLinearScale", "Birim Çarpanı", SharedDoubleText(dims, d => d.LinearScale, "0.####"));
                     AddEditableTextRow("DimSuffix", "Birim Soneki", SharedStringText(dims, d => d.Suffix ?? string.Empty), "Tüm seçili ölçülere eklenecek sonek (örn: ' cm')");
                     AddEditableTextRow("DimTextOverride", "Özel Metin", SharedStringText(dims, d => d.TextOverride ?? string.Empty), "Boş bırakılırsa değiştirilmez; otomatik ölçüye dönmek için AUTO yazın");
@@ -4319,8 +4402,8 @@ namespace NMDRAW.UI
                 {
                     var lines = targetList.OfType<CadLine>().ToList();
                     double sumLen = lines.Sum(l => l.Length);
-                    AddReadOnlyRow("BatchTotalLen", "Toplam Boy", Fmt3(sumLen) + " mm");
-                    AddEditableRow("Length", "Ortak Uzunluk", SharedDoubleText(lines, l => l.Length, "F3"));
+                    AddReadOnlyRow("BatchTotalLen", "Toplam Boy", FmtUnitWithSuffix(sumLen, 3, 2));
+                    AddEditableRow("Length", "Ortak Boy (" + u + ")", SharedUnitText(lines, l => l.Length, 3, 2));
                     AddEditableRow("Angle", "Ortak Açı (°)", SharedDoubleText(lines, l => l.AngleDegrees, "F2"));
                     BtnApplyNumericProps.Visibility = Visibility.Visible;
                     break;
@@ -4329,8 +4412,8 @@ namespace NMDRAW.UI
                 case CadCircle _:
                 {
                     var circles = targetList.OfType<CadCircle>().ToList();
-                    AddEditableRow("Radius", "Ortak Yarıçap", SharedDoubleText(circles, c => c.Radius, "F3"));
-                    AddEditableRow("Diameter", "Ortak Çap (D)", SharedDoubleText(circles, c => c.Diameter, "F3"));
+                    AddEditableRow("Radius", "Ortak R (" + u + ")", SharedUnitText(circles, c => c.Radius, 3, 2));
+                    AddEditableRow("Diameter", "Ortak Çap (" + u + ")", SharedUnitText(circles, c => c.Diameter, 3, 2));
                     BtnApplyNumericProps.Visibility = Visibility.Visible;
                     break;
                 }
@@ -4338,7 +4421,7 @@ namespace NMDRAW.UI
                 case CadArc _:
                 {
                     var arcs = targetList.OfType<CadArc>().ToList();
-                    AddEditableRow("Radius", "Ortak Yarıçap", SharedDoubleText(arcs, a => a.Radius, "F3"));
+                    AddEditableRow("Radius", "Ortak R (" + u + ")", SharedUnitText(arcs, a => a.Radius, 3, 2));
                     AddEditableRow("StartAngle", "Başlangıç ∠", SharedDoubleText(arcs, a => a.StartAngle, "F2"));
                     AddEditableRow("EndAngle", "Bitiş ∠", SharedDoubleText(arcs, a => a.EndAngle, "F2"));
                     BtnApplyNumericProps.Visibility = Visibility.Visible;
@@ -4351,7 +4434,7 @@ namespace NMDRAW.UI
                     AddBatchOrSingleTextFontRow(texts);
                     AddBatchOrSingleTextStyleRow(texts);
                     AddEditableTextRow("BatchTextContent", "Ortak Metin", SharedStringText(texts, t => t.Text ?? string.Empty), "Doldurulursa seçili tüm yazıların metnini değiştirir");
-                    AddEditableRow("Height", "Yükseklik (mm)", SharedDoubleText(texts, t => t.Height, "F3"));
+                    AddEditableRow("Height", "Yükseklik (" + u + ")", SharedUnitText(texts, t => t.Height, 3, 2));
                     AddEditableRow("LetterSpacing", "Harf Aralığı", SharedDoubleText(texts, t => t.LetterSpacing, "F2"));
                     AddEditableRow("Rotation", "Dönüş Açısı (°)", SharedDoubleText(texts, t => t.Rotation, "F2"));
                     BtnApplyNumericProps.Visibility = Visibility.Visible;
@@ -4362,7 +4445,7 @@ namespace NMDRAW.UI
                 {
                     var polys = targetList.OfType<CadPolyline>().ToList();
                     double totalPolyLen = polys.Sum(p => p.TotalLength);
-                    AddReadOnlyRow("TotalLength", "Toplam Uzunluk", Fmt3(totalPolyLen) + " mm");
+                    AddReadOnlyRow("TotalLength", "Toplam Uzunluk", FmtUnitWithSuffix(totalPolyLen, 3, 2));
                     bool allClosed = polys.All(p => p.IsClosed);
                     bool allOpen = polys.All(p => !p.IsClosed);
                     PropPolylineClosedCheck.IsThreeState = !(allClosed || allOpen);
@@ -4373,6 +4456,18 @@ namespace NMDRAW.UI
             }
 
             _suppressPropertyEvents = false;
+        }
+
+        private static string SharedUnitText<T>(IReadOnlyList<T> items, Func<T, double> mmSelector, int mmDecimals = 3, int cmDecimals = 2)
+        {
+            if (items == null || items.Count == 0) return string.Empty;
+            double first = mmSelector(items[0]);
+            for (int i = 1; i < items.Count; i++)
+            {
+                if (Math.Abs(mmSelector(items[i]) - first) > 1e-4)
+                    return string.Empty;
+            }
+            return WorkspaceUnitSystem.FormatFixed(first, mmDecimals, cmDecimals);
         }
 
         private static string SharedDoubleText<T>(IReadOnlyList<T> items, Func<T, double> selector, string format)
@@ -4397,6 +4492,136 @@ namespace NMDRAW.UI
                     return string.Empty;
             }
             return first;
+        }
+
+        private static int DetectDimensionUnitPresetIndex(CadDimension dim)
+        {
+            if (dim == null) return 4;
+            string suf = (dim.Suffix ?? string.Empty).Trim();
+            if (Math.Abs(dim.LinearScale - 1.0) <= 1e-4)
+            {
+                if (string.IsNullOrEmpty(suf)) return 0;
+                if (string.Equals(suf, "mm", StringComparison.OrdinalIgnoreCase)) return 1;
+            }
+            else if (Math.Abs(dim.LinearScale - 0.1) <= 1e-4)
+            {
+                if (string.IsNullOrEmpty(suf)) return 2;
+                if (string.Equals(suf, "cm", StringComparison.OrdinalIgnoreCase)) return 3;
+            }
+            return 4;
+        }
+
+        public void ApplySelectedDimensionsUnitMode(bool useCentimeter, bool includeUnitSuffix)
+        {
+            var activeDims = GetFilteredSelectedEntities().OfType<CadDimension>().ToList();
+            if (activeDims.Count == 0) return;
+
+            double targetScale = useCentimeter ? 0.1 : 1.0;
+            string targetSuffix = includeUnitSuffix ? (useCentimeter ? " cm" : " mm") : string.Empty;
+
+            var oldScales = activeDims.Select(d => d.LinearScale).ToList();
+            var oldSuffixes = activeDims.Select(d => d.Suffix ?? string.Empty).ToList();
+
+            DimensionTool.DefaultLinearScale = targetScale;
+            DimensionTool.DefaultSuffix = targetSuffix;
+            SaveCurrentStateToActiveProfile();
+
+            _isApplyingInlinePropertyEdit = true;
+            try
+            {
+                _document.UndoRedo.ExecuteAction(new DelegateUndoAction(
+                    useCentimeter ? "Ölçü Gösterimini cm Yap" : "Ölçü Gösterimini mm Yap",
+                    () =>
+                    {
+                        for (int i = 0; i < activeDims.Count; i++)
+                        {
+                            activeDims[i].LinearScale = targetScale;
+                            activeDims[i].Suffix = targetSuffix;
+                        }
+                    },
+                    () =>
+                    {
+                        for (int i = 0; i < activeDims.Count; i++)
+                        {
+                            activeDims[i].LinearScale = oldScales[i];
+                            activeDims[i].Suffix = oldSuffixes[i];
+                        }
+                    }));
+            }
+            finally
+            {
+                _isApplyingInlinePropertyEdit = false;
+            }
+
+            _suppressPropertyEvents = true;
+            if (_propInputs.TryGetValue("DimLinearScale", out TextBox tbLs))
+                tbLs.Text = targetScale.ToString("0.####", CultureInfo.InvariantCulture);
+            if (_propInputs.TryGetValue("DimSuffix", out TextBox tbSf))
+                tbSf.Text = targetSuffix;
+            if (_panelBoundEntity is CadDimension singleDim)
+                SetReadOnlyLabel("ShownText", singleDim.FormatDisplayText());
+            if (_propDimDisplayUnitCombo != null)
+            {
+                int idx = useCentimeter ? (includeUnitSuffix ? 3 : 2) : (includeUnitSuffix ? 1 : 0);
+                _propDimDisplayUnitCombo.SelectedIndex = idx;
+            }
+            _suppressPropertyEvents = false;
+
+            _renderer.InvalidateSceneCache();
+            SkiaCanvas.InvalidateVisual();
+        }
+
+        private void AddDimensionDisplayUnitRow(IReadOnlyList<CadDimension> dims)
+        {
+            var grid = new Grid { Margin = new Thickness(0, 2, 0, 3) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var lbl = new TextBlock
+            {
+                Text = "Gösterim Birimi",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15)),
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11.2,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var combo = new ComboBox
+            {
+                Height = 25,
+                Focusable = false,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                ToolTip = "Seçili ölçülerin (Dimension) üzerinde milimetre (mm) mi yoksa santimetre (cm) mi görüneceğini ayarlar"
+            };
+            combo.Items.Add(new ComboBoxItem { Content = "mm (Örn: 1400)", Tag = "mm_num" });
+            combo.Items.Add(new ComboBoxItem { Content = "mm + Birim (1400 mm)", Tag = "mm_suf" });
+            combo.Items.Add(new ComboBoxItem { Content = "cm (Örn: 140)", Tag = "cm_num" });
+            combo.Items.Add(new ComboBoxItem { Content = "cm + Birim (140 cm)", Tag = "cm_suf" });
+            combo.Items.Add(new ComboBoxItem { Content = "Özel Çarpan", Tag = "custom" });
+
+            int firstPreset = DetectDimensionUnitPresetIndex(dims[0]);
+            bool allSame = dims.All(d => DetectDimensionUnitPresetIndex(d) == firstPreset);
+            combo.SelectedIndex = allSame ? firstPreset : -1;
+
+            combo.SelectionChanged += (s, e) =>
+            {
+                if (_suppressPropertyEvents) return;
+                string tag = (combo.SelectedItem as ComboBoxItem)?.Tag as string;
+                if (string.IsNullOrEmpty(tag) || tag == "custom")
+                    return;
+
+                bool useCm = tag.StartsWith("cm_", StringComparison.Ordinal);
+                bool withSuf = tag.EndsWith("_suf", StringComparison.Ordinal);
+                ApplySelectedDimensionsUnitMode(useCm, withSuf);
+                CanvasHost.Focus();
+            };
+
+            Grid.SetColumn(lbl, 0);
+            Grid.SetColumn(combo, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(combo);
+            PropEditableFieldsPanel.Children.Add(grid);
+            _propDimDisplayUnitCombo = combo;
         }
 
         private void AddDimensionPrecisionRow(IReadOnlyList<CadDimension> dims)
@@ -4708,11 +4933,11 @@ namespace NMDRAW.UI
             {
                 case CadText txt:
                     SetTextBoxIfUnfocused("Text", txt.Text ?? string.Empty);
-                    SetTextBoxIfUnfocused("Height", Fmt3(txt.Height));
+                    SetTextBoxIfUnfocused("Height", FmtUnit(txt.Height, 3, 2));
                     SetTextBoxIfUnfocused("LetterSpacing", Fmt2(txt.LetterSpacing));
                     SetTextBoxIfUnfocused("Rotation", Fmt2(txt.Rotation));
-                    SetTextBoxIfUnfocused("PosX", Fmt3(txt.Position.X));
-                    SetTextBoxIfUnfocused("PosY", Fmt3(txt.Position.Y));
+                    SetTextBoxIfUnfocused("PosX", FmtUnit(txt.Position.X, 3, 2));
+                    SetTextBoxIfUnfocused("PosY", FmtUnit(txt.Position.Y, 3, 2));
                     if (_propFontCombo != null)
                         _propFontCombo.SelectedItem = FindMatchingFontItem(txt.FontFamily);
                     if (_propBoldToggle != null)
@@ -4722,61 +4947,63 @@ namespace NMDRAW.UI
                     break;
 
                 case CadLine line:
-                    SetTextBoxIfUnfocused("StartX", Fmt3(line.Start.X));
-                    SetTextBoxIfUnfocused("StartY", Fmt3(line.Start.Y));
-                    SetTextBoxIfUnfocused("EndX", Fmt3(line.End.X));
-                    SetTextBoxIfUnfocused("EndY", Fmt3(line.End.Y));
-                    SetTextBoxIfUnfocused("Length", Fmt3(line.Length));
+                    SetTextBoxIfUnfocused("StartX", FmtUnit(line.Start.X, 3, 2));
+                    SetTextBoxIfUnfocused("StartY", FmtUnit(line.Start.Y, 3, 2));
+                    SetTextBoxIfUnfocused("EndX", FmtUnit(line.End.X, 3, 2));
+                    SetTextBoxIfUnfocused("EndY", FmtUnit(line.End.Y, 3, 2));
+                    SetTextBoxIfUnfocused("Length", FmtUnit(line.Length, 3, 2));
                     SetTextBoxIfUnfocused("Angle", Fmt2(line.AngleDegrees));
                     break;
 
                 case CadCircle circle:
-                    SetTextBoxIfUnfocused("CenterX", Fmt3(circle.Center.X));
-                    SetTextBoxIfUnfocused("CenterY", Fmt3(circle.Center.Y));
-                    SetTextBoxIfUnfocused("Radius", Fmt3(circle.Radius));
-                    SetTextBoxIfUnfocused("Diameter", Fmt3(circle.Diameter));
-                    SetReadOnlyLabel("Circumference", Fmt3(circle.Circumference) + " mm");
+                    SetTextBoxIfUnfocused("CenterX", FmtUnit(circle.Center.X, 3, 2));
+                    SetTextBoxIfUnfocused("CenterY", FmtUnit(circle.Center.Y, 3, 2));
+                    SetTextBoxIfUnfocused("Radius", FmtUnit(circle.Radius, 3, 2));
+                    SetTextBoxIfUnfocused("Diameter", FmtUnit(circle.Diameter, 3, 2));
+                    SetReadOnlyLabel("Circumference", FmtUnitWithSuffix(circle.Circumference, 3, 2));
                     break;
 
                 case CadArc arc:
-                    SetTextBoxIfUnfocused("CenterX", Fmt3(arc.Center.X));
-                    SetTextBoxIfUnfocused("CenterY", Fmt3(arc.Center.Y));
-                    SetTextBoxIfUnfocused("Radius", Fmt3(arc.Radius));
+                    SetTextBoxIfUnfocused("CenterX", FmtUnit(arc.Center.X, 3, 2));
+                    SetTextBoxIfUnfocused("CenterY", FmtUnit(arc.Center.Y, 3, 2));
+                    SetTextBoxIfUnfocused("Radius", FmtUnit(arc.Radius, 3, 2));
                     SetTextBoxIfUnfocused("StartAngle", Fmt2(arc.StartAngle));
                     SetTextBoxIfUnfocused("EndAngle", Fmt2(arc.EndAngle));
-                    SetReadOnlyLabel("ArcLength", Fmt3(arc.ArcLength) + " mm");
+                    SetReadOnlyLabel("ArcLength", FmtUnitWithSuffix(arc.ArcLength, 3, 2));
                     break;
 
                 case CadPolyline poly:
                     SetReadOnlyLabel("VertexCount", poly.Vertices.Count.ToString(CultureInfo.InvariantCulture));
-                    SetReadOnlyLabel("TotalLength", Fmt3(poly.TotalLength) + " mm");
+                    SetReadOnlyLabel("TotalLength", FmtUnitWithSuffix(poly.TotalLength, 3, 2));
                     if (poly.Vertices.Count > 0)
                     {
-                        SetTextBoxIfUnfocused("Vertex0X", Fmt3(poly.Vertices[0].Position.X));
-                        SetTextBoxIfUnfocused("Vertex0Y", Fmt3(poly.Vertices[0].Position.Y));
+                        SetTextBoxIfUnfocused("Vertex0X", FmtUnit(poly.Vertices[0].Position.X, 3, 2));
+                        SetTextBoxIfUnfocused("Vertex0Y", FmtUnit(poly.Vertices[0].Position.Y, 3, 2));
                     }
                     PropPolylineClosedCheck.IsChecked = poly.IsClosed;
                     break;
 
                 case CadDimension dim:
-                    SetReadOnlyLabel("MeasuredLen", Fmt3(dim.MeasuredLength) + " mm");
+                    SetReadOnlyLabel("MeasuredLen", FmtUnitWithSuffix(dim.MeasuredLength, 3, 2));
                     SetReadOnlyLabel("ShownText", dim.FormatDisplayText());
-                    SetTextBoxIfUnfocused("DimTextHeight", Fmt2(dim.TextHeight));
-                    SetTextBoxIfUnfocused("DimArrowSize", Fmt2(dim.ArrowSize));
+                    SetTextBoxIfUnfocused("DimTextHeight", FmtUnit(dim.TextHeight, 2, 2));
+                    SetTextBoxIfUnfocused("DimArrowSize", FmtUnit(dim.ArrowSize, 2, 2));
                     SetTextBoxIfUnfocused("DimLinearScale", dim.LinearScale.ToString("0.####", CultureInfo.InvariantCulture));
                     SetTextBoxIfUnfocused("DimSuffix", dim.Suffix ?? string.Empty);
                     SetTextBoxIfUnfocused("DimTextOverride", dim.TextOverride ?? string.Empty);
                     if (_propDimPrecisionCombo != null)
                         _propDimPrecisionCombo.SelectedIndex = Math.Max(0, Math.Min(3, dim.Precision));
+                    if (_propDimDisplayUnitCombo != null)
+                        _propDimDisplayUnitCombo.SelectedIndex = DetectDimensionUnitPresetIndex(dim);
                     break;
 
                 case CadRasterImage img:
-                    SetTextBoxIfUnfocused("ImgWidth", Fmt3(img.WidthMm));
-                    SetTextBoxIfUnfocused("ImgHeight", Fmt3(img.HeightMm));
+                    SetTextBoxIfUnfocused("ImgWidth", FmtUnit(img.WidthMm, 3, 2));
+                    SetTextBoxIfUnfocused("ImgHeight", FmtUnit(img.HeightMm, 3, 2));
                     SetTextBoxIfUnfocused("ImgOpacity", Math.Round(img.Opacity * 100.0).ToString(CultureInfo.InvariantCulture));
                     SetTextBoxIfUnfocused("ImgRotation", Fmt2(img.RotationDegrees));
-                    SetTextBoxIfUnfocused("ImgPosX", Fmt3(img.Position.X));
-                    SetTextBoxIfUnfocused("ImgPosY", Fmt3(img.Position.Y));
+                    SetTextBoxIfUnfocused("ImgPosX", FmtUnit(img.Position.X, 3, 2));
+                    SetTextBoxIfUnfocused("ImgPosY", FmtUnit(img.Position.Y, 3, 2));
                     break;
             }
 
@@ -5180,6 +5407,12 @@ namespace NMDRAW.UI
             return _propInputs.TryGetValue(key, out TextBox tb) && CommandInputParser.TryParseDouble(tb.Text, out val);
         }
 
+        private bool TryGetInputLengthMm(string key, out double valMm)
+        {
+            valMm = 0.0;
+            return _propInputs.TryGetValue(key, out TextBox tb) && CommandInputParser.TryParseLengthMm(tb.Text, out valMm);
+        }
+
         private static void CopyEntityStateInPlace(CadEntity target, CadEntity source)
         {
             switch (target)
@@ -5270,21 +5503,21 @@ namespace NMDRAW.UI
             var afterList = targets.Select(e => e.Clone()).ToList();
             bool anyChange = false;
 
-            bool hasDth = TryGetInputDouble("DimTextHeight", out double dth) && dth > 0.1;
-            bool hasDas = TryGetInputDouble("DimArrowSize", out double das) && das > 0.1;
+            bool hasDth = TryGetInputLengthMm("DimTextHeight", out double dth) && dth > 0.1;
+            bool hasDas = TryGetInputLengthMm("DimArrowSize", out double das) && das > 0.1;
             bool hasDls = TryGetInputDouble("DimLinearScale", out double dls) && dls > 1e-6;
             bool typedSuffix = HasTypedTextInput("DimSuffix", out string newSuffix);
             bool typedOverride = HasTypedTextInput("DimTextOverride", out string newOverride);
 
-            bool hasLen = TryGetInputDouble("Length", out double batchLen) && batchLen > 1e-7;
+            bool hasLen = TryGetInputLengthMm("Length", out double batchLen) && batchLen > 1e-7;
             bool hasAng = TryGetInputDouble("Angle", out double batchAng);
-            bool hasRad = TryGetInputDouble("Radius", out double batchRad) && batchRad > 1e-7;
-            bool hasDia = TryGetInputDouble("Diameter", out double batchDia) && batchDia > 1e-7;
+            bool hasRad = TryGetInputLengthMm("Radius", out double batchRad) && batchRad > 1e-7;
+            bool hasDia = TryGetInputLengthMm("Diameter", out double batchDia) && batchDia > 1e-7;
             bool hasSa = TryGetInputDouble("StartAngle", out double batchSa);
             bool hasEa = TryGetInputDouble("EndAngle", out double batchEa);
 
             bool typedBatchTxt = HasTypedTextInput("BatchTextContent", out string batchTxtContent) && !string.IsNullOrWhiteSpace(batchTxtContent);
-            bool hasTxtH = TryGetInputDouble("Height", out double batchTxtH) && batchTxtH > 0.05;
+            bool hasTxtH = TryGetInputLengthMm("Height", out double batchTxtH) && batchTxtH > 0.05;
             bool hasTxtLs = TryGetInputDouble("LetterSpacing", out double batchTxtLs) && batchTxtLs >= 0.2 && batchTxtLs <= 5.0;
             bool hasTxtRot = TryGetInputDouble("Rotation", out double batchTxtRot);
 
@@ -5434,17 +5667,16 @@ namespace NMDRAW.UI
             switch (afterState)
             {
                 case CadLine line:
-                    if (TryGetInputDouble("StartX", out double sx) &&
-                        TryGetInputDouble("StartY", out double sy) &&
-                        TryGetInputDouble("EndX", out double ex) &&
-                        TryGetInputDouble("EndY", out double ey))
+                    if (TryGetInputLengthMm("StartX", out double sx) &&
+                        TryGetInputLengthMm("StartY", out double sy) &&
+                        TryGetInputLengthMm("EndX", out double ex) &&
+                        TryGetInputLengthMm("EndY", out double ey))
                     {
                         Point2D newStart = new Point2D(sx, sy);
                         Point2D newEnd = new Point2D(ex, ey);
 
-                        // Uzunluk değiştiyse Başlangıç noktasını ve açıyı sabit tutarak Bitiş noktasını uzat/kısalt!
                         if (string.Equals(editedFieldKey, "Length", StringComparison.OrdinalIgnoreCase) &&
-                            TryGetInputDouble("Length", out double fixedLen) && fixedLen > 1e-7)
+                            TryGetInputLengthMm("Length", out double fixedLen) && fixedLen > 1e-7)
                         {
                             newEnd = Point2D.Polar(line.Start, fixedLen, line.AngleDegrees);
                             newStart = line.Start;
@@ -5456,17 +5688,18 @@ namespace NMDRAW.UI
                             newStart = line.Start;
                         }
                         else if (editedFieldKey == null &&
-                                 newStart.DistanceTo(line.Start) <= 1e-6 &&
-                                 newEnd.DistanceTo(line.End) <= 1e-6 &&
-                                 TryGetInputDouble("Length", out double altLen) && altLen > 1e-7 &&
+                                 newStart.DistanceTo(line.Start) <= 1e-3 &&
+                                 newEnd.DistanceTo(line.End) <= 1e-3 &&
+                                 TryGetInputLengthMm("Length", out double altLen) && altLen > 1e-7 &&
                                  TryGetInputDouble("Angle", out double altAng) &&
-                                 (Math.Abs(altLen - line.Length) > 1e-5 || Math.Abs(altAng - line.AngleDegrees) > 1e-3))
+                                 (Math.Abs(altLen - line.Length) > 1e-4 || Math.Abs(altAng - line.AngleDegrees) > 1e-3))
                         {
-                            newEnd = Point2D.Polar(newStart, altLen, altAng);
+                            newEnd = Point2D.Polar(line.Start, altLen, altAng);
+                            newStart = line.Start;
                         }
 
                         if (newStart.DistanceTo(newEnd) > 1e-7 &&
-                            (newStart.DistanceTo(line.Start) > 1e-6 || newEnd.DistanceTo(line.End) > 1e-6))
+                            (newStart.DistanceTo(line.Start) > 1e-5 || newEnd.DistanceTo(line.End) > 1e-5))
                         {
                             line.Start = newStart;
                             line.End = newEnd;
@@ -5476,32 +5709,32 @@ namespace NMDRAW.UI
                     break;
 
                 case CadCircle circle:
-                    if (TryGetInputDouble("CenterX", out double cx) &&
-                        TryGetInputDouble("CenterY", out double cy))
+                    if (TryGetInputLengthMm("CenterX", out double cx) &&
+                        TryGetInputLengthMm("CenterY", out double cy))
                     {
                         Point2D newCenter = new Point2D(cx, cy);
                         double newRadius = circle.Radius;
 
                         if (string.Equals(editedFieldKey, "Diameter", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (TryGetInputDouble("Diameter", out double cd) && cd > 1e-7)
+                            if (TryGetInputLengthMm("Diameter", out double cd) && cd > 1e-7)
                                 newRadius = cd * 0.5;
                         }
                         else if (string.Equals(editedFieldKey, "Radius", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (TryGetInputDouble("Radius", out double cr) && cr > 1e-7)
+                            if (TryGetInputLengthMm("Radius", out double cr) && cr > 1e-7)
                                 newRadius = cr;
                         }
                         else
                         {
-                            if (TryGetInputDouble("Diameter", out double cd) && cd > 1e-7 && Math.Abs(cd - circle.Diameter) > 1e-5)
+                            if (TryGetInputLengthMm("Diameter", out double cd) && cd > 1e-7 && Math.Abs(cd - circle.Diameter) > 1e-3)
                                 newRadius = cd * 0.5;
-                            else if (TryGetInputDouble("Radius", out double cr) && cr > 1e-7)
+                            else if (TryGetInputLengthMm("Radius", out double cr) && cr > 1e-7)
                                 newRadius = cr;
                         }
 
                         if (newRadius > 1e-7 &&
-                            (newCenter.DistanceTo(circle.Center) > 1e-6 || Math.Abs(newRadius - circle.Radius) > 1e-6))
+                            (newCenter.DistanceTo(circle.Center) > 1e-5 || Math.Abs(newRadius - circle.Radius) > 1e-5))
                         {
                             circle.Center = newCenter;
                             circle.Radius = newRadius;
@@ -5511,9 +5744,9 @@ namespace NMDRAW.UI
                     break;
 
                 case CadArc arc:
-                    if (TryGetInputDouble("CenterX", out double acx) &&
-                        TryGetInputDouble("CenterY", out double acy) &&
-                        TryGetInputDouble("Radius", out double ar) && ar > 1e-7 &&
+                    if (TryGetInputLengthMm("CenterX", out double acx) &&
+                        TryGetInputLengthMm("CenterY", out double acy) &&
+                        TryGetInputLengthMm("Radius", out double ar) && ar > 1e-7 &&
                         TryGetInputDouble("StartAngle", out double sa) &&
                         TryGetInputDouble("EndAngle", out double ea))
                     {
@@ -5521,8 +5754,8 @@ namespace NMDRAW.UI
                         double normSa = GeometryMath.NormalizeAngleDegrees(sa);
                         double normEa = GeometryMath.NormalizeAngleDegrees(ea);
 
-                        if (newCenter.DistanceTo(arc.Center) > 1e-6 ||
-                            Math.Abs(ar - arc.Radius) > 1e-6 ||
+                        if (newCenter.DistanceTo(arc.Center) > 1e-5 ||
+                            Math.Abs(ar - arc.Radius) > 1e-5 ||
                             Math.Abs(normSa - arc.StartAngle) > 1e-4 ||
                             Math.Abs(normEa - arc.EndAngle) > 1e-4)
                         {
@@ -5537,13 +5770,13 @@ namespace NMDRAW.UI
 
                 case CadPolyline poly:
                     if (poly.Vertices.Count > 0 &&
-                        TryGetInputDouble("Vertex0X", out double v0x) &&
-                        TryGetInputDouble("Vertex0Y", out double v0y))
+                        TryGetInputLengthMm("Vertex0X", out double v0x) &&
+                        TryGetInputLengthMm("Vertex0Y", out double v0y))
                     {
                         Point2D oldV0 = poly.Vertices[0].Position;
                         double dx = v0x - oldV0.X;
                         double dy = v0y - oldV0.Y;
-                        if (Math.Abs(dx) > 1e-6 || Math.Abs(dy) > 1e-6)
+                        if (Math.Abs(dx) > 1e-5 || Math.Abs(dy) > 1e-5)
                         {
                             EntityTransformService.TranslateInPlace(poly, dx, dy);
                             hasChange = true;
@@ -5552,14 +5785,14 @@ namespace NMDRAW.UI
                     break;
 
                 case CadText txt:
-                    if (TryGetInputDouble("PosX", out double tx) &&
-                        TryGetInputDouble("PosY", out double ty) &&
-                        TryGetInputDouble("Height", out double th) && th > 0.05 &&
+                    if (TryGetInputLengthMm("PosX", out double tx) &&
+                        TryGetInputLengthMm("PosY", out double ty) &&
+                        TryGetInputLengthMm("Height", out double th) && th > 0.05 &&
                         TryGetInputDouble("LetterSpacing", out double ls) && ls >= 0.2 && ls <= 5.0 &&
                         TryGetInputDouble("Rotation", out double tr))
                     {
                         Point2D newPos = new Point2D(tx, ty);
-                        if (newPos.DistanceTo(txt.Position) > 1e-6 ||
+                        if (newPos.DistanceTo(txt.Position) > 1e-5 ||
                             Math.Abs(th - txt.Height) > 1e-5 ||
                             Math.Abs(ls - txt.LetterSpacing) > 1e-4 ||
                             Math.Abs(tr - txt.Rotation) > 1e-4)
@@ -5574,22 +5807,22 @@ namespace NMDRAW.UI
                     break;
 
                 case CadRasterImage img:
-                    if (TryGetInputDouble("ImgWidth", out double iw) && iw > 0.1 &&
-                        TryGetInputDouble("ImgHeight", out double ih) && ih > 0.1 &&
+                    if (TryGetInputLengthMm("ImgWidth", out double iw) && iw > 0.1 &&
+                        TryGetInputLengthMm("ImgHeight", out double ih) && ih > 0.1 &&
                         TryGetInputDouble("ImgOpacity", out double iop) &&
                         TryGetInputDouble("ImgRotation", out double irot) &&
-                        TryGetInputDouble("ImgPosX", out double ipx) &&
-                        TryGetInputDouble("ImgPosY", out double ipy))
+                        TryGetInputLengthMm("ImgPosX", out double ipx) &&
+                        TryGetInputLengthMm("ImgPosY", out double ipy))
                     {
                         double clampedOp = Math.Max(0.05, Math.Min(1.0, iop / 100.0));
                         Point2D newImgPos = new Point2D(ipx, ipy);
-                        if (Math.Abs(iw - img.WidthMm) > 1e-4 ||
-                            Math.Abs(ih - img.HeightMm) > 1e-4 ||
+                        if (Math.Abs(iw - img.WidthMm) > 1e-3 ||
+                            Math.Abs(ih - img.HeightMm) > 1e-3 ||
                             Math.Abs(clampedOp - img.Opacity) > 1e-4 ||
                             Math.Abs(irot - img.RotationDegrees) > 1e-4 ||
-                            newImgPos.DistanceTo(img.Position) > 1e-5)
+                            newImgPos.DistanceTo(img.Position) > 1e-4)
                         {
-                            if (Math.Abs(iw - img.WidthMm) > 1e-4 && Math.Abs(ih - img.HeightMm) <= 1e-4 && img.WidthMm > 1e-4)
+                            if (Math.Abs(iw - img.WidthMm) > 1e-3 && Math.Abs(ih - img.HeightMm) <= 1e-3 && img.WidthMm > 1e-4)
                             {
                                 ih = img.HeightMm * (iw / img.WidthMm);
                             }
@@ -5604,13 +5837,13 @@ namespace NMDRAW.UI
                     break;
 
                 case CadDimension dim:
-                    if (TryGetInputDouble("DimTextHeight", out double dth) && dth > 0.1 && Math.Abs(dth - dim.TextHeight) > 1e-4)
+                    if (TryGetInputLengthMm("DimTextHeight", out double dth) && dth > 0.1 && Math.Abs(dth - dim.TextHeight) > 1e-4)
                     {
                         dim.TextHeight = dth;
                         DimensionTool.DefaultTextHeight = dth;
                         hasChange = true;
                     }
-                    if (TryGetInputDouble("DimArrowSize", out double das) && das > 0.1 && Math.Abs(das - dim.ArrowSize) > 1e-4)
+                    if (TryGetInputLengthMm("DimArrowSize", out double das) && das > 0.1 && Math.Abs(das - dim.ArrowSize) > 1e-4)
                     {
                         dim.ArrowSize = das;
                         DimensionTool.DefaultArrowSize = das;
@@ -5673,6 +5906,10 @@ namespace NMDRAW.UI
 
         private static string Fmt3(double v) => v.ToString("F3", CultureInfo.InvariantCulture);
         private static string Fmt2(double v) => v.ToString("F2", CultureInfo.InvariantCulture);
+        private static string FmtUnit(double mmVal, int mmDecimals = 3, int cmDecimals = 2)
+            => WorkspaceUnitSystem.FormatFixed(mmVal, mmDecimals, cmDecimals);
+        private static string FmtUnitWithSuffix(double mmVal, int mmDecimals = 3, int cmDecimals = 2)
+            => WorkspaceUnitSystem.FormatWithUnit(mmVal, mmDecimals, cmDecimals);
 
         private static void SelectComboTag(ComboBox combo, string tagValue)
         {

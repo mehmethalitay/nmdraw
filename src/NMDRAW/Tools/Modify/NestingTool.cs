@@ -263,9 +263,10 @@ namespace NMDRAW.Tools.Modify
 
             _ctx.LogMessage(string.Format(
                 CultureInfo.InvariantCulture,
-                "En İyi Yerleştirme Tamamlandı: {0:0.##} x {1:0.##} mm alanda maksimum {2} ADET parça yerleştirildi (Verim: %{3:F1} | Yöntem: {4}).",
-                SheetWidth,
-                SheetHeight,
+                "En İyi Yerleştirme Tamamlandı: {0} x {1} {2} alanda maksimum {3} ADET parça yerleştirildi (Verim: %{4:F1} | Yöntem: {5}).",
+                WorkspaceUnitSystem.FormatCompact(SheetWidth),
+                WorkspaceUnitSystem.FormatCompact(SheetHeight),
+                WorkspaceUnitSystem.UnitSuffix,
                 CurrentPreviewResult.TotalCount,
                 CurrentPreviewResult.UtilizationPercent,
                 CurrentPreviewResult.StrategyName));
@@ -381,9 +382,10 @@ namespace NMDRAW.Tools.Modify
                         RecomputeNestingPreview();
                         _ctx.LogMessage(string.Format(
                             CultureInfo.InvariantCulture,
-                            "Seçilen çerçeve alanı alındı: {0:0.##} x {1:0.##} mm -> Maksimum {2} ADET sığıyor.",
-                            SheetWidth,
-                            SheetHeight,
+                            "Seçilen çerçeve alanı alındı: {0} x {1} {2} -> Maksimum {3} ADET sığıyor.",
+                            WorkspaceUnitSystem.FormatCompact(SheetWidth),
+                            WorkspaceUnitSystem.FormatCompact(SheetHeight),
+                            WorkspaceUnitSystem.UnitSuffix,
                             CurrentPreviewResult != null ? CurrentPreviewResult.TotalCount : 0));
                         return true;
                     }
@@ -418,21 +420,14 @@ namespace NMDRAW.Tools.Modify
                 return true;
             }
 
-            // "1200,600" veya "2000x1000" veya "2000;1000" plaka boyutu girişi!
-            string cleaned = trimmed.TrimStart('@').Replace('x', ',').Replace('X', ',').Replace(';', ',');
-            if (cleaned.Contains(","))
+            // "1200,600" veya "200x100" (aktif çalışma birimi mm veya cm ile) plaka boyutu girişi!
+            if (CommandInputParser.TryParseDimensionsPair(trimmed, out double wMm, out double hMm) && wMm > 1.0 && hMm > 1.0)
             {
-                string[] parts = cleaned.Split(',');
-                if (parts.Length == 2 &&
-                    CommandInputParser.TryParseDouble(parts[0], out double w) && w > 1.0 &&
-                    CommandInputParser.TryParseDouble(parts[1], out double h) && h > 1.0)
-                {
-                    SheetWidth = w;
-                    SheetHeight = h;
-                    _step = Step.ConfigureAndPlace;
-                    RecomputeNestingPreview();
-                    return true;
-                }
+                SheetWidth = wMm;
+                SheetHeight = hMm;
+                _step = Step.ConfigureAndPlace;
+                RecomputeNestingPreview();
+                return true;
             }
 
             return false;

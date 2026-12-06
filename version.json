@@ -1,7 +1,7 @@
 {
-    "version":  "1.8.8",
-    "publishedAt":  "2026-12-06T13:58:58+03:00",
-    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.8/NMDRAW-Release.zip",
-    "sha256":  "83c2021e20ff408fe477a6d362fbbe93d91b72d089d2897611a95991ba3f5078",
-    "notes":  "Hazır Şekil Kütüphanesi vektörel Unicode Emojiler (Yüzler, Eller, Kalpler, Hayvanlar, Doğa, Yiyecek, Araçlar, Müzik, Spor ve Burçlar) ve yeni CAD profilleriyle toplam 456 adet kapalı kontur (0 açık uç) şekle genişletildi; ayrıca istediğiniz herhangi bir emojiyi anında vektör çizime çeviren Özel Emoji kutusu eklendi."
+    "version":  "1.8.9",
+    "publishedAt":  "2026-12-06T14:38:35+03:00",
+    "downloadUrl":  "https://github.com/mehmethalitay/nmdraw/releases/download/v1.8.9/NMDRAW-Release.zip",
+    "sha256":  "983165159c505e872719444a119fdae687e8e7a4a9c59b410c4a19129d1388e1",
+    "notes":  "Kullanıcı profillerine tam Çalışma Alanı Birimi (mm / cm) sistemi eklendi: seçilen birime göre tuvaldeki tüm çizim, düzenleme, imleç (F12), durum çubuğu ve sağ panel değerleri doğrudan mm veya cm olarak çalışır; ayrıca Dimension (ölçülendirme) özelliklerine tekli ve toplu seçimde tek tıkla mm / cm gösterim ayarı eklendi."
 }

@@ -494,10 +494,10 @@
                     <TextBlock Text="Sütun:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="10,0,4,0"/>
                     <TextBox x:Name="TxtArrCols" Width="46" Text="3" Style="{StaticResource DarkInputBoxStyle}" TextChanged="ArrayInput_TextChanged"/>
 
-                    <TextBlock Text="ΔY (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                    <TextBlock x:Name="LblArrRowSp" Text="ΔY (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="10,0,4,0"/>
                     <TextBox x:Name="TxtArrRowSp" Width="68" Text="100" Style="{StaticResource DarkInputBoxStyle}" TextChanged="ArrayInput_TextChanged"/>
 
-                    <TextBlock Text="ΔX (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="10,0,4,0"/>
+                    <TextBlock x:Name="LblArrColSp" Text="ΔX (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="10,0,4,0"/>
                     <TextBox x:Name="TxtArrColSp" Width="68" Text="100" Style="{StaticResource DarkInputBoxStyle}" TextChanged="ArrayInput_TextChanged"/>
                 </StackPanel>
 
@@ -631,13 +631,13 @@
                           Margin="0,0,10,0"
                           Click="ChkRectFixedStamp_Click"/>
 
-                <TextBlock Text="En X (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                <TextBox x:Name="TxtRectWidth" Width="64" Text="100" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarInput_TextChanged" ToolTip="Dikdörtgen Eni (mm veya cm yazabilirsiniz)"/>
+                <TextBlock x:Name="LblRectW" Text="En X (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                <TextBox x:Name="TxtRectWidth" Width="64" Text="100" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarInput_TextChanged" ToolTip="Dikdörtgen Eni (aktif çalışma biriminde veya mm/cm sonekiyle)"/>
 
-                <TextBlock Text="Boy Y (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="8,0,4,0"/>
-                <TextBox x:Name="TxtRectHeight" Width="64" Text="50" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarInput_TextChanged" ToolTip="Dikdörtgen Boyu (mm veya cm yazabilirsiniz)"/>
+                <TextBlock x:Name="LblRectH" Text="Boy Y (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                <TextBox x:Name="TxtRectHeight" Width="64" Text="50" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarInput_TextChanged" ToolTip="Dikdörtgen Boyu (aktif çalışma biriminde veya mm/cm sonekiyle)"/>
 
-                <TextBlock Text="Köşe R:" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="8,0,4,0"/>
+                <TextBlock x:Name="LblRectR" Text="Köşe R (mm):" Foreground="#9CA3AF" VerticalAlignment="Center" Margin="8,0,4,0"/>
                 <TextBox x:Name="TxtRectRadius" Width="48" Text="0" Style="{StaticResource DarkInputBoxStyle}" TextChanged="RectBarRadius_TextChanged" ToolTip="Köşe Yuvarlatma Yarıçapı (0 = Keskin Köşe)"/>
 
                 <TextBlock Text="• İpucu: 1. köşeye tıklayıp doğrudan 200,100 veya 200x100 yazıp Enter'a basabilirsiniz"
@@ -660,7 +660,7 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="╭ FILLET:" Foreground="#C084FC" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
-                <TextBlock Text="Yarıçap R (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <TextBlock x:Name="LblFilletBarR" Text="Yarıçap R (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="0,0,5,0"/>
                 <TextBox x:Name="TxtFilletRadius" Width="68" Text="0" Style="{StaticResource DarkInputBoxStyle}" TextChanged="TxtFilletRadius_TextChanged" ToolTip="Köşe Yuvarlatma Yarıçapı (0 = Keskin Birleştirme)"/>
 
                 <Button Content="R = 0 (Keskin)" Style="{StaticResource CadToolButtonStyle}" Foreground="#FACC15" Padding="8,2" Margin="8,0,0,0" Click="BtnFilletSetZero_Click"/>
@@ -693,8 +693,8 @@
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="╫ MHA KANAL (0.001 mm):" Foreground="#FCA5A5" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
-                <TextBlock Text="Köprü Boyu (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                <TextBox x:Name="TxtMhaLen" Width="64" Text="45.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Köprü Boyu (mm)" TextChanged="TxtMhaLen_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
+                <TextBlock x:Name="LblMhaBarLen" Text="Köprü Boyu (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <TextBox x:Name="TxtMhaLen" Width="64" Text="45.0" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Köprü Boyu" TextChanged="TxtMhaLen_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
 
                 <TextBlock Text="Kanal Aralığı (mm):" Foreground="#E5E7EB" VerticalAlignment="Center" Margin="10,0,5,0"/>
                 <TextBox x:Name="TxtMhaGap" Width="68" Text="0.001" Style="{StaticResource DarkInputBoxStyle}" ToolTip="MHA Kanal Aralığı (mm)" TextChanged="TxtMhaGap_TextChanged" PreviewKeyDown="MhaRibbonBox_PreviewKeyDown"/>
@@ -737,16 +737,27 @@
                             Click="BtnNewTab_Click"/>
                 </StackPanel>
 
-                <!-- Sağ Taraf: Her Sekmede Sabit Görünür Aktif Katman, Renk ve Çizgi Stili -->
+                <!-- Sağ Taraf: Aktif Çalışma Birimi (mm/cm), Katman, Renk ve Çizgi Stili -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,1">
+                    <Button x:Name="BtnWorkspaceUnitBadge"
+                            Style="{StaticResource CadToolButtonStyle}"
+                            MinHeight="23"
+                            Height="23"
+                            Padding="7,0"
+                            Margin="0,0,8,0"
+                            Content="Birim: mm"
+                            Foreground="#38BDF8"
+                            ToolTip="Aktif Çalışma Alanı Birimi (Tıklayarak mm / cm arasında anında geçiş yapabilirsiniz; kalıcı profil ayarı aktif profile kaydedilir)"
+                            Click="BtnWorkspaceUnitBadge_Click"/>
+
                     <TextBlock Text="Katman:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <ComboBox x:Name="ActiveLayerCombo" Width="114" Height="23" ToolTip="Aktif Çizim Katmanı" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLayerCombo_SelectionChanged"/>
+                    <ComboBox x:Name="ActiveLayerCombo" Width="110" Height="23" ToolTip="Aktif Çizim Katmanı" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLayerCombo_SelectionChanged"/>
 
-                    <TextBlock Text="Renk:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="8,0,4,0"/>
-                    <ComboBox x:Name="ActiveColorCombo" Width="114" Height="23" ToolTip="Hızlı AutoCAD ACI Renk Seçici" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveColorCombo_SelectionChanged"/>
+                    <TextBlock Text="Renk:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="7,0,4,0"/>
+                    <ComboBox x:Name="ActiveColorCombo" Width="110" Height="23" ToolTip="Hızlı AutoCAD ACI Renk Seçici" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveColorCombo_SelectionChanged"/>
 
-                    <TextBlock Text="Çizgi:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="8,0,4,0"/>
-                    <ComboBox x:Name="ActiveLineTypeCombo" Width="98" Height="23" ToolTip="Aktif Çizgi Tipi" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLineTypeCombo_SelectionChanged"/>
+                    <TextBlock Text="Çizgi:" Foreground="#9CA3AF" FontSize="11" VerticalAlignment="Center" Margin="7,0,4,0"/>
+                    <ComboBox x:Name="ActiveLineTypeCombo" Width="94" Height="23" ToolTip="Aktif Çizgi Tipi" VerticalContentAlignment="Center" Focusable="False" SelectionChanged="ActiveLineTypeCombo_SelectionChanged"/>
                 </StackPanel>
             </Grid>
         </Border>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -65,7 +66,7 @@ namespace NMDRAW.Tools.Draw
             {
                 _position = snappedOrConstrainedWorld;
                 _step = Step.EnterHeight;
-                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "TEXT — Yazı yüksekliğini girin <{0:F1}>:", _lastHeight));
+                _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "TEXT — Yazı yüksekliğini girin ({1}) <{0}>:", WorkspaceUnitSystem.FormatCompact(_lastHeight), WorkspaceUnitSystem.UnitSuffix));
             }
         }
 
@@ -84,7 +85,7 @@ namespace NMDRAW.Tools.Draw
                 {
                     _position = pt;
                     _step = Step.EnterHeight;
-                    _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "TEXT — Yazı yüksekliğini girin <{0:F1}>:", _lastHeight));
+                    _ctx.SetPrompt(string.Format(CultureInfo.InvariantCulture, "TEXT — Yazı yüksekliğini girin ({1}) <{0}>:", WorkspaceUnitSystem.FormatCompact(_lastHeight), WorkspaceUnitSystem.UnitSuffix));
                 }
                 return true;
             }
@@ -94,7 +95,7 @@ namespace NMDRAW.Tools.Draw
                 string trimmed = (input ?? string.Empty).Trim();
                 if (!string.IsNullOrEmpty(trimmed))
                 {
-                    if (CommandInputParser.TryParseDouble(trimmed, out double h) && h > 0.1)
+                    if (CommandInputParser.TryParseLengthMm(trimmed, out double h) && h > 0.1)
                         _lastHeight = h;
                 }
                 _step = Step.EnterContent;

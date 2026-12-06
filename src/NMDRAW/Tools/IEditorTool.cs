@@ -69,16 +69,21 @@ namespace NMDRAW.Tools
         }
 
         /// <summary>
-        /// mm, cm ve m birim son-eklerini destekleyen uzunluk çözümleyici.
-        /// Örn: "140cm" -> 1400.0 mm, "1.4m" -> 1400.0 mm, "1400mm" -> 1400.0 mm, "140" -> 140 * defaultUnitFactor.
+        /// Aktif çalışma alanı birimini (mm veya cm) varsayılan kabul eden, ayrıca açık "mm", "cm", "m" soneklerini destekleyen uzunluk çözümleyici.
+        /// Örneğin çalışma birimi 'cm' iken "140" -> 1400.0 mm, "500mm" -> 500.0 mm olarak çözümlenir.
         /// </summary>
-        public static bool TryParseLengthMm(string text, out double valueMm, double defaultUnitFactor = 1.0)
+        public static bool TryParseLengthMm(string text, out double valueMm)
+        {
+            return TryParseLengthMm(text, out valueMm, WorkspaceUnitSystem.ToMmFactor);
+        }
+
+        public static bool TryParseLengthMm(string text, out double valueMm, double defaultUnitFactor)
         {
             valueMm = 0.0;
             if (string.IsNullOrWhiteSpace(text)) return false;
 
             string s = text.Trim();
-            double mult = defaultUnitFactor;
+            double mult = defaultUnitFactor > 0.0 ? defaultUnitFactor : WorkspaceUnitSystem.ToMmFactor;
 
             if (s.EndsWith("mm", StringComparison.OrdinalIgnoreCase))
             {
@@ -130,8 +135,8 @@ namespace NMDRAW.Tools
             string[] parts = s.Split(seps, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length != 2) return false;
 
-            if (TryParseLengthMm(parts[0].Trim(), out double w, 1.0) &&
-                TryParseLengthMm(parts[1].Trim(), out double h, 1.0))
+            if (TryParseLengthMm(parts[0].Trim(), out double w) &&
+                TryParseLengthMm(parts[1].Trim(), out double h))
             {
                 widthMm = w;
                 heightMm = h;
@@ -156,13 +161,13 @@ namespace NMDRAW.Tools
             if (isRelative)
                 s = s.Substring(1).Trim();
 
-            // Kutupsal giriş: mesafe<açı  (örn. 0.001<0 veya @150.5<45)
+            // Kutupsal giriş: mesafe<açı  (örn. 140<45 veya @150.5<45)
             int angleIdx = s.IndexOf('<');
             if (angleIdx > 0)
             {
                 string distPart = s.Substring(0, angleIdx);
                 string angPart = s.Substring(angleIdx + 1);
-                if (TryParseDouble(distPart, out double dist) && TryParseDouble(angPart, out double angDeg))
+                if (TryParseLengthMm(distPart, out double dist) && TryParseDouble(angPart, out double angDeg))
                 {
                     Point2D origin = basePoint ?? Point2D.Zero;
                     result = Point2D.Polar(origin, dist, angDeg);
@@ -180,8 +185,8 @@ namespace NMDRAW.Tools
                     : (s.IndexOf('*') > 0 ? new[] { '*' } : new[] { 'x', 'X' });
                 string[] parts = s.Split(sep);
                 if (parts.Length == 2 &&
-                    TryParseLengthMm(parts[0].Trim(), out double px, 1.0) &&
-                    TryParseLengthMm(parts[1].Trim(), out double py, 1.0))
+                    TryParseLengthMm(parts[0].Trim(), out double px) &&
+                    TryParseLengthMm(parts[1].Trim(), out double py))
                 {
                     if (isRelative && basePoint.HasValue)
                         result = new Point2D(basePoint.Value.X + px, basePoint.Value.Y + py);
@@ -191,8 +196,8 @@ namespace NMDRAW.Tools
                 }
             }
 
-            // Doğrudan mesafe girişi (örn. 0.001, 150.5 veya 140cm): imleç yönünde ilerle
-            if (basePoint.HasValue && TryParseLengthMm(s, out double directDist, 1.0))
+            // Doğrudan mesafe girişi (aktif çalışma biriminde veya mm/cm sonekiyle): imleç yönünde ilerle
+            if (basePoint.HasValue && TryParseLengthMm(s, out double directDist))
             {
                 Point2D target = isOrtho
                     ? GeometryMath.ApplyOrtho(basePoint.Value, currentCursorDirectionPoint)

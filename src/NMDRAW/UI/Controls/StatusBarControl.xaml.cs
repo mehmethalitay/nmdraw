@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using NMDRAW.Core;
 using NMDRAW.Geometry;
 
 namespace NMDRAW.UI.Controls
@@ -81,15 +82,18 @@ namespace NMDRAW.UI.Controls
 
         public void UpdateCoordinates(Point2D worldPoint, double zoomScale, double gridStepMm)
         {
+            string unit = WorkspaceUnitSystem.UnitSuffix;
             CoordsText.Text = string.Format(
                 CultureInfo.InvariantCulture,
-                "X: {0,9:F3}  Y: {1,9:F3}",
-                worldPoint.X,
-                worldPoint.Y);
+                "X: {0,9}  Y: {1,9} {2}",
+                WorkspaceUnitSystem.FormatFixed(worldPoint.X, 3, 2),
+                WorkspaceUnitSystem.FormatFixed(worldPoint.Y, 3, 2),
+                unit);
 
-            string gridStr = gridStepMm < 1.0
-                ? gridStepMm.ToString("0.###", CultureInfo.InvariantCulture)
-                : gridStepMm.ToString("0", CultureInfo.InvariantCulture);
+            double gridInUnit = WorkspaceUnitSystem.FromMm(gridStepMm);
+            string gridStr = gridInUnit < 1.0
+                ? gridInUnit.ToString("0.####", CultureInfo.InvariantCulture)
+                : gridInUnit.ToString("0.##", CultureInfo.InvariantCulture);
 
             string zoomStr = (zoomScale * 100.0 >= 100000.0)
                 ? string.Format(CultureInfo.InvariantCulture, "{0:F0}x", zoomScale)
@@ -97,7 +101,8 @@ namespace NMDRAW.UI.Controls
 
             ZoomInfoText.Text = string.Format(
                 CultureInfo.InvariantCulture,
-                "Grid: {0} mm | Zoom: {1}",
+                "Birim: {0} | Grid: {1} {0} | Zoom: {2}",
+                unit,
                 gridStr,
                 zoomStr);
         }
@@ -110,12 +115,14 @@ namespace NMDRAW.UI.Controls
                 return;
             }
 
+            string unit = WorkspaceUnitSystem.UnitSuffix;
             SelectionSummaryText.Text = string.Format(
                 CultureInfo.InvariantCulture,
-                "Seçim Alanı: {0:F2} x {1:F2} mm | Toplam Yol: {2:F2} mm ({3} nesne)",
-                bounds.Width,
-                bounds.Height,
-                totalPathLength,
+                "Seçim Alanı: {0} x {1} {3} | Toplam Yol: {2} {3} ({4} nesne)",
+                WorkspaceUnitSystem.FormatFixed(bounds.Width, 2, 2),
+                WorkspaceUnitSystem.FormatFixed(bounds.Height, 2, 2),
+                WorkspaceUnitSystem.FormatFixed(totalPathLength, 2, 2),
+                unit,
                 selectedCount);
         }
 

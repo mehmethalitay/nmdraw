@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -110,13 +111,13 @@ namespace NMDRAW.Tools.Draw
             // Doğrudan "D100" veya "Ø100" yazarak tek adımda çap girme kolaylığı
             if ((trimmed.StartsWith("D", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("Ø", StringComparison.Ordinal)) &&
                 trimmed.Length > 1 &&
-                CommandInputParser.TryParseLengthMm(trimmed.Substring(1), out double directDiam, 1.0) && directDiam > 1e-7)
+                CommandInputParser.TryParseLengthMm(trimmed.Substring(1), out double directDiam) && directDiam > 1e-7)
             {
                 CommitCircle(directDiam * 0.5);
                 return true;
             }
 
-            if (CommandInputParser.TryParseLengthMm(trimmed, out double val, 1.0) && val > 1e-7)
+            if (CommandInputParser.TryParseLengthMm(trimmed, out double val) && val > 1e-7)
             {
                 double radius = _diameterMode ? val * 0.5 : val;
                 CommitCircle(radius);
@@ -159,7 +160,12 @@ namespace NMDRAW.Tools.Draw
             SkiaCanvasRenderer.DrawWorldArc(canvas, camera, _center.Value, radius, 0.0, 360.0, solidPaint, forceFullCircle: true);
             SkiaCanvasRenderer.DrawClippedWorldSegment(canvas, camera, _center.Value, _previewWorld, dashPaint);
 
-            string info = string.Format(CultureInfo.InvariantCulture, "R={0:F3}  Ø={1:F3}", radius, radius * 2.0);
+            string info = string.Format(
+                CultureInfo.InvariantCulture,
+                "R={0}  Ø={1} {2}",
+                WorkspaceUnitSystem.FormatFixed(radius, 3, 2),
+                WorkspaceUnitSystem.FormatFixed(radius * 2.0, 3, 2),
+                WorkspaceUnitSystem.UnitSuffix);
             ToolPreviewHelper.DrawDimensionBadge(canvas, _cursorScreen, info, _ctx.IsDynamicInputEnabled);
         }
     }

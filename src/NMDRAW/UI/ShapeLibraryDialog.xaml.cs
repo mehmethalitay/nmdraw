@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Tools;
@@ -54,6 +55,8 @@ namespace NMDRAW.UI
                 CultureInfo.InvariantCulture,
                 "HAZIR ŞEKİL & EMOJİ KÜTÜPHANESİ ({0} KAPALI KONTUR ŞEKİL)",
                 total);
+            LblWidthUnit.Text = "Genişlik (" + WorkspaceUnitSystem.UnitSuffix + "):";
+            LblHeightUnit.Text = "Yükseklik (" + WorkspaceUnitSystem.UnitSuffix + "):";
 
             PopulateCategories();
 
@@ -63,8 +66,8 @@ namespace NMDRAW.UI
             if (_hasSavedSession)
             {
                 _suppressAspectSync = true;
-                TxtWidth.Text = _lastWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
-                TxtHeight.Text = _lastHeightMm.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtWidth.Text = WorkspaceUnitSystem.FormatCompact(_lastWidthMm);
+                TxtHeight.Text = WorkspaceUnitSystem.FormatCompact(_lastHeightMm);
                 TxtRotation.Text = _lastRotationDeg.ToString("0.#", CultureInfo.InvariantCulture);
                 _suppressAspectSync = false;
             }
@@ -164,11 +167,12 @@ namespace NMDRAW.UI
                 Cursor = Cursors.Hand,
                 ToolTip = string.Format(
                     CultureInfo.InvariantCulture,
-                    "{0}\nKategori: {1}\nVarsayılan: {2:0.#} × {3:0.#} mm\n(Tek tık: Seç • Çift tık: Tuvale yerleştir)",
+                    "{0}\nKategori: {1}\nVarsayılan: {2} × {3} {4}\n(Tek tık: Seç • Çift tık: Tuvale yerleştir)",
                     preset.Name,
                     preset.Category,
-                    preset.DefaultWidthMm,
-                    preset.DefaultHeightMm)
+                    WorkspaceUnitSystem.FormatCompact(preset.DefaultWidthMm),
+                    WorkspaceUnitSystem.FormatCompact(preset.DefaultHeightMm),
+                    WorkspaceUnitSystem.UnitSuffix)
             };
 
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -346,8 +350,8 @@ namespace NMDRAW.UI
             if (applyDefaultSize && TxtWidth != null && TxtHeight != null)
             {
                 _suppressAspectSync = true;
-                TxtWidth.Text = preset.DefaultWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
-                TxtHeight.Text = preset.DefaultHeightMm.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtWidth.Text = WorkspaceUnitSystem.FormatCompact(preset.DefaultWidthMm);
+                TxtHeight.Text = WorkspaceUnitSystem.FormatCompact(preset.DefaultHeightMm);
                 _suppressAspectSync = false;
             }
 
@@ -420,11 +424,11 @@ namespace NMDRAW.UI
             if (_suppressAspectSync || ChkKeepAspect?.IsChecked != true || SelectedPreset == null)
                 return;
 
-            if (TryParseMmOrCm(TxtWidth.Text, out double w) && w > 0.1)
+            if (TryParseMmOrCm(TxtWidth.Text, out double wMm) && wMm > 0.1)
             {
-                double h = w / Math.Max(0.05, SelectedPreset.DefaultAspectRatio);
+                double hMm = wMm / Math.Max(0.05, SelectedPreset.DefaultAspectRatio);
                 _suppressAspectSync = true;
-                TxtHeight.Text = h.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtHeight.Text = WorkspaceUnitSystem.FormatCompact(hMm);
                 _suppressAspectSync = false;
             }
         }
@@ -434,37 +438,18 @@ namespace NMDRAW.UI
             if (_suppressAspectSync || ChkKeepAspect?.IsChecked != true || SelectedPreset == null)
                 return;
 
-            if (TryParseMmOrCm(TxtHeight.Text, out double h) && h > 0.1)
+            if (TryParseMmOrCm(TxtHeight.Text, out double hMm) && hMm > 0.1)
             {
-                double w = h * Math.Max(0.05, SelectedPreset.DefaultAspectRatio);
+                double wMm = hMm * Math.Max(0.05, SelectedPreset.DefaultAspectRatio);
                 _suppressAspectSync = true;
-                TxtWidth.Text = w.ToString("0.##", CultureInfo.InvariantCulture);
+                TxtWidth.Text = WorkspaceUnitSystem.FormatCompact(wMm);
                 _suppressAspectSync = false;
             }
         }
 
         private static bool TryParseMmOrCm(string raw, out double valueMm)
         {
-            valueMm = 0.0;
-            if (string.IsNullOrWhiteSpace(raw)) return false;
-            string s = raw.Trim();
-            double mul = 1.0;
-            if (s.EndsWith("cm", StringComparison.OrdinalIgnoreCase))
-            {
-                mul = 10.0;
-                s = s.Substring(0, s.Length - 2).Trim();
-            }
-            else if (s.EndsWith("mm", StringComparison.OrdinalIgnoreCase))
-            {
-                s = s.Substring(0, s.Length - 2).Trim();
-            }
-
-            if (CommandInputParser.TryParseDouble(s, out double v) && v > 0.05 && v <= 500000.0)
-            {
-                valueMm = v * mul;
-                return true;
-            }
-            return false;
+            return CommandInputParser.TryParseLengthMm(raw, out valueMm) && valueMm > 0.05 && valueMm <= 5000000.0;
         }
 
         private void ConfirmAndClose()

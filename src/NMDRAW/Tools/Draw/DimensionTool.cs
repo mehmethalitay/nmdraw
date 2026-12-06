@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using NMDRAW.Core;
 using NMDRAW.Core.Entities;
 using NMDRAW.Geometry;
 using NMDRAW.Rendering;
@@ -142,7 +143,7 @@ namespace NMDRAW.Tools.Draw
                     return true;
 
                 case Step.PickDimLineLocation:
-                    if (CommandInputParser.TryParseDouble(trimmed, out double offsetVal))
+                    if (CommandInputParser.TryParseLengthMm(trimmed, out double offsetVal))
                     {
                         bool isVert = CadDimension.DetermineIsVertical(_firstPt, _secondPt, _rawCursor);
                         Point2D mid = Point2D.Midpoint(_firstPt, _secondPt);

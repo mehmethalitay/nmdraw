@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using NMDRAW.Core;
 using NMDRAW.Geometry;
 using NMDRAW.Tools;
 using SkiaSharp;
@@ -392,13 +393,13 @@ namespace NMDRAW.Rendering
                 double signY = (candidateWorld.Y >= bp.Y - 1e-6) ? 1.0 : -1.0;
 
                 double targetX = candidateWorld.X;
-                if (HasTypedLength && CommandInputParser.TryParseLengthMm(TypedLength, out double wMm, 1.0) && Math.Abs(wMm) > 1e-6)
+                if (HasTypedLength && CommandInputParser.TryParseLengthMm(TypedLength, out double wMm) && Math.Abs(wMm) > 1e-6)
                 {
                     targetX = wMm < 0 ? (bp.X + wMm) : (bp.X + signX * wMm);
                 }
 
                 double targetY = candidateWorld.Y;
-                if (HasTypedAngle && CommandInputParser.TryParseLengthMm(TypedAngle, out double hMm, 1.0) && Math.Abs(hMm) > 1e-6)
+                if (HasTypedAngle && CommandInputParser.TryParseLengthMm(TypedAngle, out double hMm) && Math.Abs(hMm) > 1e-6)
                 {
                     targetY = hMm < 0 ? (bp.Y + hMm) : (bp.Y + signY * hMm);
                 }
@@ -408,10 +409,10 @@ namespace NMDRAW.Rendering
 
             if (IsCartesianPairMode)
             {
-                double dx = HasTypedLength && CommandInputParser.TryParseLengthMm(TypedLength, out double vx, 1.0)
+                double dx = HasTypedLength && CommandInputParser.TryParseLengthMm(TypedLength, out double vx)
                     ? vx
                     : (candidateWorld.X - bp.X);
-                double dy = HasTypedAngle && CommandInputParser.TryParseLengthMm(TypedAngle, out double vy, 1.0)
+                double dy = HasTypedAngle && CommandInputParser.TryParseLengthMm(TypedAngle, out double vy)
                     ? vy
                     : (candidateWorld.Y - bp.Y);
                 return new Point2D(bp.X + dx, bp.Y + dy);
@@ -421,7 +422,7 @@ namespace NMDRAW.Rendering
             double liveAng = liveDist > 1e-9 ? bp.AngleToDegrees(candidateWorld) : 0.0;
 
             double lockedLen = 0.0;
-            bool okLen = HasTypedLength && CommandInputParser.TryParseDouble(TypedLength, out lockedLen);
+            bool okLen = HasTypedLength && CommandInputParser.TryParseLengthMm(TypedLength, out lockedLen);
             double finalLen = okLen ? Math.Abs(lockedLen) : liveDist;
             if (okLen && lockedLen < 0.0)
                 liveAng = GeometryMath.NormalizeAngleDegrees(liveAng + 180.0);
@@ -458,15 +459,15 @@ namespace NMDRAW.Rendering
                 double signX = (cursorWorld.X >= basePoint.Value.X - 1e-6) ? 1.0 : -1.0;
                 double signY = (cursorWorld.Y >= basePoint.Value.Y - 1e-6) ? 1.0 : -1.0;
 
-                double w = CommandInputParser.TryParseLengthMm(lenPart, out double pw, 1.0)
+                double w = CommandInputParser.TryParseLengthMm(lenPart, out double pw)
                     ? (pw < 0 ? pw : signX * pw)
                     : (cursorWorld.X - basePoint.Value.X);
 
-                double h = CommandInputParser.TryParseLengthMm(angPart, out double ph, 1.0)
+                double h = CommandInputParser.TryParseLengthMm(angPart, out double ph)
                     ? (ph < 0 ? ph : signY * ph)
                     : (cursorWorld.Y - basePoint.Value.Y);
 
-                return string.Format(CultureInfo.InvariantCulture, "@{0:0.######},{1:0.######}", w, h);
+                return string.Format(CultureInfo.InvariantCulture, "@{0:0.######}mm,{1:0.######}mm", w, h);
             }
 
             if (wasCartesian)
@@ -483,7 +484,7 @@ namespace NMDRAW.Rendering
                 return lenPart;
 
             double liveDist = Math.Max(1e-4, basePoint.Value.DistanceTo(cursorWorld));
-            return string.Format(CultureInfo.InvariantCulture, "@{0:F6}<{1}", liveDist, angPart);
+            return string.Format(CultureInfo.InvariantCulture, "@{0:F6}mm<{1}", liveDist, angPart);
         }
 
         public void Render(
@@ -515,13 +516,16 @@ namespace NMDRAW.Rendering
                 return;
             }
 
-            // 2. BOŞTA KOORDİNAT GÖSTERGESİ
+            // 2. BOŞTA KOORDİNAT GÖSTERGESİ (Aktif çalışma birimi: mm veya cm)
+            string uTag = WorkspaceUnitSystem.UnitSuffix;
+            bool isCm = WorkspaceUnitSystem.IsCentimeter;
+
             if (isIdleSelect)
             {
                 string xPrefix = "X: ";
-                string xVal = cursorWorld.X.ToString("F3", CultureInfo.InvariantCulture);
+                string xVal = WorkspaceUnitSystem.FormatFixed(cursorWorld.X, 3, 2);
                 string yPrefix = "Y: ";
-                string yVal = cursorWorld.Y.ToString("F3", CultureInfo.InvariantCulture);
+                string yVal = WorkspaceUnitSystem.FormatFixed(cursorWorld.Y, 3, 2) + (isCm ? " cm" : string.Empty);
 
                 float w1 = padX * 2f + _prefixTextPaint.MeasureText(xPrefix) + _valueTextPaint.MeasureText(xVal);
                 float w2 = padX * 2f + _prefixTextPaint.MeasureText(yPrefix) + _valueTextPaint.MeasureText(yVal);
@@ -551,26 +555,27 @@ namespace NMDRAW.Rendering
                 {
                     double liveW = Math.Abs(cursorWorld.X - basePoint.Value.X);
                     double liveH = Math.Abs(cursorWorld.Y - basePoint.Value.Y);
-                    lenPrefix = "En (X): ";
-                    lenVal = HasTypedLength ? TypedLength : liveW.ToString("F2", CultureInfo.InvariantCulture);
-                    angPrefix = "Boy (Y): ";
-                    angVal = HasTypedAngle ? TypedAngle : liveH.ToString("F2", CultureInfo.InvariantCulture);
+                    lenPrefix = "En (" + uTag + "): ";
+                    lenVal = HasTypedLength ? TypedLength : WorkspaceUnitSystem.FormatFixed(liveW, 2, 2);
+                    angPrefix = "Boy (" + uTag + "): ";
+                    angVal = HasTypedAngle ? TypedAngle : WorkspaceUnitSystem.FormatFixed(liveH, 2, 2);
                 }
                 else if (IsCartesianPairMode)
                 {
                     double liveDx = cursorWorld.X - basePoint.Value.X;
                     double liveDy = cursorWorld.Y - basePoint.Value.Y;
-                    lenPrefix = "ΔX: ";
-                    lenVal = HasTypedLength ? TypedLength : liveDx.ToString("F3", CultureInfo.InvariantCulture);
-                    angPrefix = "ΔY: ";
-                    angVal = HasTypedAngle ? TypedAngle : liveDy.ToString("F3", CultureInfo.InvariantCulture);
+                    lenPrefix = "ΔX (" + uTag + "): ";
+                    lenVal = HasTypedLength ? TypedLength : WorkspaceUnitSystem.FormatFixed(liveDx, 3, 2);
+                    angPrefix = "ΔY (" + uTag + "): ";
+                    angVal = HasTypedAngle ? TypedAngle : WorkspaceUnitSystem.FormatFixed(liveDy, 3, 2);
                 }
                 else
                 {
                     double liveLen = basePoint.Value.DistanceTo(cursorWorld);
                     double liveAng = liveLen > 1e-9 ? basePoint.Value.AngleToDegrees(cursorWorld) : 0.0;
-                    lenPrefix = string.Equals(activeToolName, "CIRCLE", StringComparison.OrdinalIgnoreCase) ? "R: " : "L: ";
-                    lenVal = HasTypedLength ? TypedLength : liveLen.ToString("F3", CultureInfo.InvariantCulture);
+                    string basePref = string.Equals(activeToolName, "CIRCLE", StringComparison.OrdinalIgnoreCase) ? "R" : "L";
+                    lenPrefix = isCm ? (basePref + " (cm): ") : (basePref + ": ");
+                    lenVal = HasTypedLength ? TypedLength : WorkspaceUnitSystem.FormatFixed(liveLen, 3, 2);
                     angPrefix = "∠ ";
                     angVal = HasTypedAngle ? (TypedAngle + "°") : (liveAng.ToString("F2", CultureInfo.InvariantCulture) + "°");
                     hasDegSuffix = HasTypedAngle;
@@ -607,7 +612,12 @@ namespace NMDRAW.Rendering
                 // Baz nokta henüz seçilmemiş aktif komut adımı (İlk nokta, Yarıçap, Offset mesafesi vb.)
                 string valLabel = HasToolScalarInput
                     ? ToolScalarBuffer
-                    : string.Format(CultureInfo.InvariantCulture, "{0:F3}, {1:F3}", cursorWorld.X, cursorWorld.Y);
+                    : string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0}, {1}{2}",
+                        WorkspaceUnitSystem.FormatFixed(cursorWorld.X, 3, 2),
+                        WorkspaceUnitSystem.FormatFixed(cursorWorld.Y, 3, 2),
+                        isCm ? " cm" : string.Empty);
                 string valPrefix = HasToolScalarInput ? "Değer: " : "";
 
                 float valBoxW = padX * 2f + _prefixTextPaint.MeasureText(valPrefix) + _valueTextPaint.MeasureText(valLabel) + 6f;

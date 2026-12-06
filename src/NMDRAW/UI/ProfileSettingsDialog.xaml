@@ -1,10 +1,10 @@
 <Window x:Class="NMDRAW.UI.ProfileSettingsDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NMDRAW — Kullanıcı Profili ve Sabit Ayarlar"
+        Title="NMDRAW — Kullanıcı Profili, Çalışma Birimi (mm/cm) ve Sabit Ayarlar"
         Icon="/NMDRAW;component/Assets/nmdraw.ico"
-        Width="940"
-        Height="535"
+        Width="980"
+        Height="550"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="#1E1E1E"
@@ -27,14 +27,14 @@
                        Margin="0,0,10,0"
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality"/>
-                <TextBlock Text="KULLANICI PROFİLİ — ÖLÇÜLENDİRME, DİZİLİM (NEST), FILLET &amp; ARAÇ VARSAYILANLARI"
+                <TextBlock Text="KULLANICI PROFİLİ — ÇALIŞMA BİRİMİ (mm / cm), DIMENSION, DİZİLİM &amp; FILLET AYARLARI"
                            Foreground="#33CCFF"
                            FontWeight="Bold"
                            FontSize="13.5"
                            VerticalAlignment="Center"/>
             </StackPanel>
 
-            <!-- Üst Profil Seçme / Yeni Profil Oluşturma Çubuğu -->
+            <!-- Üst Profil Seçme, Çalışma Alanı Birimi (mm/cm) ve Yeni Profil Çubuğu -->
             <Border Grid.Row="1"
                     Background="#16181D"
                     BorderBrush="#333842"
@@ -45,21 +45,34 @@
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="190"/>
+                        <ColumnDefinition Width="165"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="160"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <TextBlock Grid.Column="0" Text="Aktif Profil:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Grid.Column="0" Text="Aktif Profil:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
                     <ComboBox x:Name="CmbProfiles" Grid.Column="1" Height="26" VerticalContentAlignment="Center" SelectionChanged="CmbProfiles_SelectionChanged"/>
 
-                    <TextBlock Grid.Column="2" Text="Profil Adı:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center" Margin="12,0,6,0"/>
-                    <TextBox x:Name="TxtProfileName" Grid.Column="3" Height="25" VerticalContentAlignment="Center" Style="{StaticResource DarkInputBoxStyle}" FontFamily="Segoe UI"/>
+                    <TextBlock Grid.Column="2" Text="Çalışma Birimi:" Foreground="#FACC15" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center" Margin="12,0,5,0"/>
+                    <ComboBox x:Name="CmbWorkspaceUnit"
+                              Grid.Column="3"
+                              Height="26"
+                              VerticalContentAlignment="Center"
+                              ToolTip="Seçildiğinde tuvaldeki tüm çizim/ölçü/özellik veri girişleri ve koordinatlar bu birime göre (mm veya cm) çalışır"
+                              SelectionChanged="CmbWorkspaceUnit_SelectionChanged">
+                        <ComboBoxItem Content="Milimetre (mm)" Tag="mm"/>
+                        <ComboBoxItem Content="Santimetre (cm)" Tag="cm"/>
+                    </ComboBox>
+
+                    <TextBlock Grid.Column="4" Text="Profil Adı:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center" Margin="12,0,5,0"/>
+                    <TextBox x:Name="TxtProfileName" Grid.Column="5" Height="25" VerticalContentAlignment="Center" Style="{StaticResource DarkInputBoxStyle}" FontFamily="Segoe UI"/>
 
                     <Button x:Name="BtnSaveAsNewProfile"
-                            Grid.Column="4"
+                            Grid.Column="6"
                             Content="➕ Yeni Profil Ekle"
                             Style="{StaticResource CadToolButtonStyle}"
                             Foreground="#4ADE80"
@@ -70,7 +83,7 @@
                             Click="BtnSaveAsNewProfile_Click"/>
 
                     <Button x:Name="BtnDeleteProfile"
-                            Grid.Column="5"
+                            Grid.Column="7"
                             Content="🗑 Sil"
                             Style="{StaticResource CadToolButtonStyle}"
                             Foreground="#F87171"
@@ -99,25 +112,25 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="134"/>
+                                <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Yazı Boyutu (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblDimTextHeight" Text="Yazı Boyutu (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDimTextHeight" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}" TextChanged="DimPreviewField_Changed"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="134"/>
+                                <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Ok Boyutu (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblDimArrowSize" Text="Ok Boyutu (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDimArrowSize" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}" TextChanged="DimPreviewField_Changed"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="134"/>
+                                <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Ondalık Basamak:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
@@ -131,21 +144,21 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="134"/>
+                                <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Ölçü Birim Çarpanı:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock Text="Dimension Gösterimi:" Foreground="#38BDF8" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
                             <ComboBox x:Name="CmbDimUnitPreset" Grid.Column="1" Height="25" VerticalContentAlignment="Center" SelectionChanged="CmbDimUnitPreset_SelectionChanged">
-                                <ComboBoxItem Content="Milimetre (1.0x)" Tag="1.0"/>
-                                <ComboBoxItem Content="Santimetre (0.1x)" Tag="0.1"/>
-                                <ComboBoxItem Content="Metre (0.001x)" Tag="0.001"/>
+                                <ComboBoxItem Content="Milimetre (mm / 1.0x)" Tag="1.0"/>
+                                <ComboBoxItem Content="Santimetre (cm / 0.1x)" Tag="0.1"/>
+                                <ComboBoxItem Content="Metre (m / 0.001x)" Tag="0.001"/>
                                 <ComboBoxItem Content="Özel Çarpan" Tag="custom"/>
                             </ComboBox>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="134"/>
+                                <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Çarpan Değeri:" Foreground="#9CA3AF" FontSize="11.5" VerticalAlignment="Center"/>
@@ -154,7 +167,7 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="134"/>
+                                <ColumnDefinition Width="140"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Birim Soneki:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
@@ -163,7 +176,7 @@
 
                         <Border Background="#14161A" BorderBrush="#2E3642" BorderThickness="1" CornerRadius="3" Padding="8,6" Margin="0,10,0,4">
                             <TextBlock x:Name="LblDimLiveSample"
-                                       Text="Örnek (1400 mm çizgi) → 1400.00"
+                                       Text="Örnek (140 cm / 1400 mm) → 1400.00"
                                        Foreground="#4ADE80"
                                        FontFamily="Consolas"
                                        FontWeight="Bold"
@@ -186,10 +199,10 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="146"/>
+                                <ColumnDefinition Width="154"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Fillet Yarıçapı R (mm):" Foreground="#FDE047" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblFilletRadius" Text="Fillet Yarıçapı R (mm):" Foreground="#FDE047" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDefaultFillet" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}" ToolTip="Fillet (F) komutunun varsayılan köşe yuvarlatma yarıçapı (0 = keskin köşe)"/>
                         </Grid>
 
@@ -197,43 +210,43 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="146"/>
+                                <ColumnDefinition Width="154"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Dizilim Alan Eni X (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblNestWidth" Text="Dizilim Alan Eni X (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtNestWidth" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="146"/>
+                                <ColumnDefinition Width="154"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Dizilim Alan Boyu Y (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblNestHeight" Text="Dizilim Alan Boyu Y (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtNestHeight" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="146"/>
+                                <ColumnDefinition Width="154"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Parça Arası Boşluk (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblNestSpacing" Text="Parça Arası Boşluk (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtNestSpacing" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="146"/>
+                                <ColumnDefinition Width="154"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Kenar Payı (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblNestMargin" Text="Kenar Payı (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtNestMargin" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="146"/>
+                                <ColumnDefinition Width="154"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Döndürme Stratejisi:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
@@ -259,16 +272,16 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="142"/>
+                                <ColumnDefinition Width="148"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Yazı Yüksekliği (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblDefaultTextHeight" Text="Yazı Yüksekliği (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDefaultTextHeight" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="142"/>
+                                <ColumnDefinition Width="148"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Varsayılan Yazı Tipi:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
@@ -277,28 +290,28 @@
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="142"/>
+                                <ColumnDefinition Width="148"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Offset Mesafesi (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblDefaultOffset" Text="Offset Mesafesi (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDefaultOffset" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="142"/>
+                                <ColumnDefinition Width="148"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="MHA Köprü Boyu:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="LblDefaultMhaLen" Text="MHA Köprü Boyu (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDefaultMhaLen" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
                         <Grid Margin="0,3">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="142"/>
+                                <ColumnDefinition Width="148"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="MHA Kanal Aralığı:" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock Text="MHA Kanal Aralığı (mm):" Foreground="#E5E7EB" FontSize="11.5" VerticalAlignment="Center"/>
                             <TextBox x:Name="TxtDefaultMhaGap" Grid.Column="1" Height="25" Style="{StaticResource DarkInputBoxStyle}"/>
                         </Grid>
 
@@ -309,9 +322,9 @@
                                   Margin="0,10,0,0"/>
 
                         <Border Background="#181A20" BorderBrush="#2E323B" BorderThickness="1" CornerRadius="3" Padding="8,7" Margin="0,12,0,0">
-                            <TextBlock Text="Not: Fillet yarıçapı, Dizilim (NEST) ölçüleri, F3–F12 çizim yardımcıları ve ölçü ayarlarınız aktif profile kalıcı kaydedilir."
+                            <TextBlock Text="Not: Çalışma birimi 'cm' seçildiğinde Line, Rect, Circle, Offset, Fillet, Dizilim ve Özellikler panelinde girdiğiniz tüm değerler doğrudan santimetre (cm) olarak çalışır."
                                        Foreground="#9CA3AF"
-                                       FontSize="10.8"
+                                       FontSize="10.6"
                                        TextWrapping="Wrap"/>
                         </Border>
                     </StackPanel>

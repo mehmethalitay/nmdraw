@@ -219,7 +219,7 @@ namespace NMDRAW.Geometry
             float midY = (float)((ay + by) * 0.5);
             if (midX >= 0 && midX <= camera.ViewportWidth && midY >= 0 && midY <= camera.ViewportHeight)
             {
-                string label = string.Format(CultureInfo.InvariantCulture, "Δ = {0:F3} mm", r.Distance);
+                string label = "Δ = " + Core.WorkspaceUnitSystem.FormatWithUnit(r.Distance, 3, 2);
                 float tw = _pillTextPaint.MeasureText(label);
                 var rect = new SKRect(midX - tw * 0.5f - 7f, midY - 12f, midX + tw * 0.5f + 7f, midY + 10f);
                 canvas.DrawRoundRect(rect, 3f, 3f, _pillBgPaint);
