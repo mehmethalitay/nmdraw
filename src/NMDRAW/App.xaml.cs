@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
+using NMDRAW.Core;
 using NMDRAW.IO;
 using NMDRAW.UI;
 
@@ -13,6 +14,9 @@ namespace NMDRAW
 {
     public partial class App : Application
     {
+        /// <summary>Açılış görselinin ekranda kalacağı net hedef süre (1.7 saniye = 1700 ms).</summary>
+        public const int SplashDisplayDurationMs = 1700;
+
         public static List<string> StartupDxfPaths { get; } = new List<string>();
         private static SingleInstanceCoordinator _singleInstance;
 
@@ -77,20 +81,29 @@ namespace NMDRAW
                 }
             }
 
+            // Düşük gecikmeli GC, ThreadPool iş parçacığı havuzu ve çok çekirdekli JIT önbelleğini hemen başlat
+            AppStartupPreloader.InitializeRuntimeStability();
+
             base.OnStartup(e);
 
-            var sw = Stopwatch.StartNew();
             SplashWindow splash = null;
+            var sw = new Stopwatch();
             try
             {
                 splash = new SplashWindow();
                 splash.Show();
+                splash.StartProgressAnimation(SplashDisplayDurationMs);
                 Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                sw.Start();
             }
             catch
             {
                 splash = null;
+                sw.Start();
             }
+
+            // Açılış görseli ekrandayken arka planda tüm grafik, şekil/emoji, font ve geometri motorlarını RAM'e hazırla
+            Task warmupTask = AppStartupPreloader.WarmupAllSubsystemsAsync();
 
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
@@ -103,11 +116,19 @@ namespace NMDRAW
                 }));
             });
 
-            int elapsedMs = (int)sw.ElapsedMilliseconds;
-            int remainingMs = 650 - elapsedMs;
-            if (remainingMs > 0)
+            // Arka plan ön-yüklemesinin bitmesini bekle (güvenlik zaman aşımıyla açılışı asla kilitlemeden)
+            int warmupWaitBudget = Math.Max(100, SplashDisplayDurationMs - (int)sw.ElapsedMilliseconds - 40);
+            await Task.WhenAny(warmupTask, Task.Delay(warmupWaitBudget));
+
+            // Görselin ekranda tam 1.7 saniye (1700 ms) kalmasını sağla
+            int remainingMs = SplashDisplayDurationMs - (int)sw.ElapsedMilliseconds;
+            if (remainingMs > 15)
             {
-                await Task.Delay(remainingMs);
+                await Task.Delay(remainingMs - 10);
+            }
+            while (sw.ElapsedMilliseconds < SplashDisplayDurationMs)
+            {
+                await Task.Yield();
             }
 
             ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -116,7 +137,7 @@ namespace NMDRAW
 
             if (splash != null)
             {
-                splash.CloseWithFadeOut(140);
+                splash.CloseWithFadeOut(120);
             }
         }
 

@@ -1233,6 +1233,52 @@ namespace NMDRAW.Rendering
             canvas.DrawText("Y", bx - 4f, by - len - 6f, _ucsTextPaint);
         }
 
+        public static void WarmupEngine()
+        {
+            string[] coreFonts = { "Arial", "Consolas", "Segoe UI", "Calibri", "Tahoma", "Times New Roman", "Verdana" };
+            for (int i = 0; i < coreFonts.Length; i++)
+            {
+                GetCachedTypeface(coreFonts[i], SKFontStyle.Normal);
+                GetCachedTypeface(coreFonts[i], SKFontStyle.Bold);
+            }
+
+            using (var surface = SKSurface.Create(new SKImageInfo(96, 96, SKColorType.Bgra8888, SKAlphaType.Premul)))
+            {
+                if (surface == null)
+                    return;
+
+                var doc = new CadDocument();
+                doc.AddEntityWithUndo(new CadLine(new Point2D(0, 0), new Point2D(50, 30)));
+                doc.AddEntityWithUndo(new CadCircle(new Point2D(25, 25), 12));
+                doc.AddEntityWithUndo(new CadArc(new Point2D(25, 25), 18, 0, 120));
+                doc.AddEntityWithUndo(new CadPolyline(new[]
+                {
+                    new PolylineVertex(new Point2D(0, 0), 0.35),
+                    new PolylineVertex(new Point2D(40, 0), 0.0),
+                    new PolylineVertex(new Point2D(40, 30), 0.0)
+                }, isClosed: true));
+                doc.AddEntityWithUndo(new CadText(new Point2D(5, 5), "NMDRAW", 8.0));
+                doc.AddEntityWithUndo(new CadDimension(new Point2D(0, 0), new Point2D(40, 0), new Point2D(20, -10), isVertical: false));
+
+                var cam = new ViewportCamera();
+                cam.UpdateViewportSize(96, 96);
+                cam.ZoomExtents(doc.GetExtents());
+
+                var renderer = new SkiaCanvasRenderer();
+                renderer.Render(
+                    surface.Canvas,
+                    96f,
+                    96f,
+                    cam,
+                    doc,
+                    activeTool: null,
+                    currentSnap: null,
+                    cursorScreen: new SKPoint(48f, 48f),
+                    cursorWorldForHud: new Point2D(20, 15),
+                    showPickbox: true);
+            }
+        }
+
         public static void DrawTextEntity(SKCanvas canvas, ViewportCamera camera, CadText text, SKColor color)
         {
             if (text == null || string.IsNullOrEmpty(text.Text))

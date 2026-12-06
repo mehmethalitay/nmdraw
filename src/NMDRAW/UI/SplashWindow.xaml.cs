@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Media.Animation;
+using NMDRAW.IO;
 
 namespace NMDRAW.UI
 {
@@ -9,9 +10,27 @@ namespace NMDRAW.UI
         public SplashWindow()
         {
             InitializeComponent();
+            TxtSplashVersion.Text = AppUpdateService.GetCurrentVersionDisplay();
         }
 
-        public void CloseWithFadeOut(int durationMs = 140)
+        public string DisplayedVersionText => TxtSplashVersion?.Text ?? string.Empty;
+
+        public void StartProgressAnimation(int durationMs = 1700)
+        {
+            try
+            {
+                var barAnim = new DoubleAnimation(0.0, 342.0, TimeSpan.FromMilliseconds(Math.Max(200, durationMs)))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                SplashProgressBar.BeginAnimation(WidthProperty, barAnim);
+            }
+            catch
+            {
+            }
+        }
+
+        public void CloseWithFadeOut(int durationMs = 130)
         {
             try
             {

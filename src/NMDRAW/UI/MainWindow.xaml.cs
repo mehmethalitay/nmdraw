@@ -29,6 +29,7 @@ namespace NMDRAW.UI
     public partial class MainWindow : Window
     {
         private static readonly string[] SupportedLineTypes = { "Continuous", "Dashed", "Center", "Dot" };
+        private static readonly object _systemFontsLock = new object();
         private static List<string> _cachedSystemFonts;
 
         private readonly List<WorkspaceTabSession> _tabs = new List<WorkspaceTabSession>();
@@ -271,41 +272,49 @@ namespace NMDRAW.UI
 
         #region Katman, ACI Renk, Çizgi Tipi & Sistem Fontu Seçicileri
 
+        public static IReadOnlyList<string> WarmupSystemFonts() => GetSystemFontNames();
+
         private static List<string> GetSystemFontNames()
         {
             if (_cachedSystemFonts != null)
                 return _cachedSystemFonts;
 
-            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            lock (_systemFontsLock)
             {
-                "Arial",
-                "Calibri",
-                "Consolas",
-                "Courier New",
-                "Georgia",
-                "Impact",
-                "Segoe UI",
-                "Tahoma",
-                "Times New Roman",
-                "Trebuchet MS",
-                "Verdana"
-            };
+                if (_cachedSystemFonts != null)
+                    return _cachedSystemFonts;
 
-            try
-            {
-                foreach (var ff in Fonts.SystemFontFamilies)
+                var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    if (!string.IsNullOrWhiteSpace(ff.Source))
-                        set.Add(ff.Source);
-                }
-            }
-            catch
-            {
-                // Bozuk sistem font kaydı varsa varsayılan listeyle devam et
-            }
+                    "Arial",
+                    "Calibri",
+                    "Consolas",
+                    "Courier New",
+                    "Georgia",
+                    "Impact",
+                    "Segoe UI",
+                    "Tahoma",
+                    "Times New Roman",
+                    "Trebuchet MS",
+                    "Verdana"
+                };
 
-            _cachedSystemFonts = set.OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
-            return _cachedSystemFonts;
+                try
+                {
+                    foreach (var ff in Fonts.SystemFontFamilies)
+                    {
+                        if (!string.IsNullOrWhiteSpace(ff.Source))
+                            set.Add(ff.Source);
+                    }
+                }
+                catch
+                {
+                    // Bozuk sistem font kaydı varsa varsayılan listeyle devam et
+                }
+
+                _cachedSystemFonts = set.OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase).ToList();
+                return _cachedSystemFonts;
+            }
         }
 
         private void PopulateRibbonAndPropertySelectors()

@@ -21,7 +21,7 @@
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.65" Color="#000000"/>
         </Border.Effect>
-        <Grid>
+        <Grid Width="342" Height="342">
             <Grid.Clip>
                 <RectangleGeometry Rect="0,0,342,342" RadiusX="11" RadiusY="11"/>
             </Grid.Clip>
@@ -30,11 +30,37 @@
                    Stretch="UniformToFill"
                    RenderOptions.BitmapScalingMode="HighQuality"/>
 
-            <!-- İnce alt vurgu çizgisi -->
+            <!-- Görselin sağ alt köşesinde dinamik sürüm etiketi -->
+            <Border HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,10,9"
+                    Background="#B814171D"
+                    BorderBrush="#4833CCFF"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="7,2"
+                    SnapsToDevicePixels="True">
+                <TextBlock x:Name="TxtSplashVersion"
+                           Text="v1.8.10"
+                           Foreground="#E2F4FF"
+                           FontFamily="Consolas"
+                           FontSize="11.5"
+                           FontWeight="Bold"
+                           TextOptions.TextFormattingMode="Display"/>
+            </Border>
+
+            <!-- Alt yükleme / ön-hazırlık çizgisi -->
             <Border VerticalAlignment="Bottom"
                     Height="2.5"
+                    Background="#232B36"
+                    Opacity="0.9"/>
+            <Border x:Name="SplashProgressBar"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    Width="0"
+                    Height="2.5"
                     Background="#33CCFF"
-                    Opacity="0.85"/>
+                    Opacity="0.95"/>
         </Grid>
     </Border>
 </Window>

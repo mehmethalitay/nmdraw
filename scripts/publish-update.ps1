@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Version = "",
     [string]$Notes = "NMDRAW otomatik guncelleme paketi",
     [switch]$BumpPatch
@@ -16,7 +16,7 @@ foreach ($extraDir in @("$env:LOCALAPPDATA\Programs\MinGit\cmd", "$env:LOCALAPPD
 }
 
 $csprojPath = Join-Path $repoRoot "src\NMDRAW\NMDRAW.csproj"
-$csprojXml  = Get-Content $csprojPath -Raw
+$csprojXml  = [System.IO.File]::ReadAllText($csprojPath, [System.Text.Encoding]::UTF8)
 
 if ($csprojXml -notmatch "<Version>(\d+\.\d+\.\d+)</Version>") {
     throw "NMDRAW.csproj icinde <Version>X.Y.Z</Version> bulunamadi."

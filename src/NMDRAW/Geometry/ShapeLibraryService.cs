@@ -55,6 +55,7 @@ namespace NMDRAW.Geometry
     public static class ShapeLibraryService
     {
         private const double ClipperScale = 10000.0;
+        private static readonly object _catalogLock = new object();
         private static List<ShapePresetDefinition> _presets;
         private static List<string> _categories;
 
@@ -62,8 +63,12 @@ namespace NMDRAW.Geometry
         {
             get
             {
-                if (_presets == null) _presets = BuildCatalog();
-                return _presets;
+                if (_presets != null) return _presets;
+                lock (_catalogLock)
+                {
+                    if (_presets == null) _presets = BuildCatalog();
+                    return _presets;
+                }
             }
         }
 
@@ -71,17 +76,33 @@ namespace NMDRAW.Geometry
         {
             get
             {
-                if (_categories == null)
+                if (_categories != null) return _categories;
+                lock (_catalogLock)
                 {
-                    var cats = new List<string> { "Tümü" };
-                    foreach (var p in AllPresets)
+                    if (_categories == null)
                     {
-                        if (!cats.Any(c => string.Equals(c, p.Category, StringComparison.OrdinalIgnoreCase)))
-                            cats.Add(p.Category);
+                        var cats = new List<string> { "Tümü" };
+                        foreach (var p in AllPresets)
+                        {
+                            if (!cats.Any(c => string.Equals(c, p.Category, StringComparison.OrdinalIgnoreCase)))
+                                cats.Add(p.Category);
+                        }
+                        _categories = cats;
                     }
-                    _categories = cats;
+                    return _categories;
                 }
-                return _categories;
+            }
+        }
+
+        public static void WarmupCatalog()
+        {
+            var all = AllPresets;
+            var cats = Categories;
+            if (all.Count > 0)
+            {
+                all[0].BuildEntities(Point2D.Zero, 40.0, 40.0);
+                var emojiSample = all.FirstOrDefault(p => p.EmojiCodepoint != 0);
+                emojiSample?.BuildEntities(Point2D.Zero, 40.0, 40.0);
             }
         }
 
